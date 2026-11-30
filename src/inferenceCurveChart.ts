@@ -2694,9 +2694,14 @@ function formatTooltip(
   const chipCacheHitRate = formatTooltipPercentage(point.server_gpu_cache_hit_rate);
   const cpuCacheHitRate = formatTooltipPercentage(point.server_cpu_cache_hit_rate);
   const theoreticalCacheHitRate = formatTooltipPercentage(point.theoretical_cache_hit_rate);
+  const showCpuCacheHitRate = Boolean(cpuCacheHitRate) && isKvOffloadEnabled(point.kv_offload);
   if (chipCacheHitRate) fields.push(`Chip Cache Hit Rate: ${chipCacheHitRate}`);
-  if (cpuCacheHitRate && isKvOffloadEnabled(point.kv_offload)) {
-    fields.push(`CPU Cache Hit Rate: ${cpuCacheHitRate}`);
+  if (showCpuCacheHitRate) fields.push(`CPU Cache Hit Rate: ${cpuCacheHitRate}`);
+  if (chipCacheHitRate || showCpuCacheHitRate) {
+    const totalCacheHitRate =
+      (readFiniteNumber(point.server_gpu_cache_hit_rate) ?? 0) +
+      (showCpuCacheHitRate ? readFiniteNumber(point.server_cpu_cache_hit_rate) ?? 0 : 0);
+    fields.push(`Total Cache Hit Rate: ${formatTooltipPercentage(totalCacheHitRate)}`);
   }
   if (theoreticalCacheHitRate) {
     fields.push(`Theoretical Cache Hit Rate: ${theoreticalCacheHitRate}`);
