@@ -1037,8 +1037,40 @@ p {
   color: var(--popover-foreground);
   font-size: 12px;
   line-height: 1.45;
+  overflow-wrap: anywhere;
   pointer-events: none;
   box-shadow: 0 14px 36px rgb(0 0 0 / 24%);
+}
+
+.chart-tooltip-pinned {
+  z-index: 51;
+  max-height: calc(100% - 8px);
+  overflow: auto;
+  padding-right: 28px;
+  pointer-events: auto;
+  user-select: text;
+  cursor: auto;
+}
+
+.chart-tooltip-close {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted-foreground, currentColor);
+  font-size: 15px;
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.chart-tooltip-close:hover {
+  background: color-mix(in srgb, var(--popover-foreground) 12%, transparent);
+  color: var(--popover-foreground);
 }
 
 .chart-tooltip strong {

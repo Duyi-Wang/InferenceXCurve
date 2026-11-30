@@ -221,7 +221,7 @@ export function mountPlotTool(root: HTMLElement): () => void {
         <div class="chart-layout">
           <div class="chart-main">
             <div id="plot-chart"></div>
-            <p class="chart-instructions no-export">Shift+Scroll to zoom • Drag to pan • Double-click to reset • Hover a point for details</p>
+            <p class="chart-instructions no-export">Shift+Scroll to zoom • Drag to pan • Double-click to reset • Hover a point for details • Click a point to pin details and highlight its curve</p>
           </div>
           <aside id="plot-legend" class="legend-shell no-export"></aside>
         </div>

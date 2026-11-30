@@ -484,6 +484,14 @@ const defaultOptions: ResolvedChartOptions = {
 };
 
 let resetZoom: (() => void) | null = null;
+let clearPinnedTooltip: (() => void) | null = null;
+const CLICK_MOVE_TOLERANCE = 5;
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') clearPinnedTooltip?.();
+  });
+}
 
 export function resetInferenceCurveZoom(): void {
   resetZoom?.();
@@ -1033,6 +1041,7 @@ export function renderInferenceCurveChart(
 
   container.replaceChildren();
   resetZoom = null;
+  clearPinnedTooltip = null;
 
   if (scalePoints.length === 0) {
     const empty = document.createElement('div');
@@ -1075,6 +1084,10 @@ export function renderInferenceCurveChart(
     .style('height', `${height * Math.min(1, container.clientWidth / width)}px`);
 
   const tooltip = root.append('div').attr('class', 'chart-tooltip').style('opacity', 0);
+  const pinnedTooltip = root
+    .append('div')
+    .attr('class', 'chart-tooltip chart-tooltip-pinned no-export')
+    .attr('role', 'dialog');
   const svg = root
     .append('svg')
     .attr('class', 'inference-curve-chart')
@@ -1165,8 +1178,44 @@ export function renderInferenceCurveChart(
     interaction.selectedSeriesId = interaction.selectedSeriesId === seriesId ? null : seriesId;
     applyInteraction();
   };
-  let suppressNextSvgClick = false;
   let draggingLineLabel = false;
+  let pinnedPoint: ChartPoint | null = null;
+  let pointerDownPosition: { x: number; y: number } | null = null;
+  const positionPinnedTooltip = () => {
+    const svgNode = svg.node();
+    if (!pinnedPoint || !svgNode) {
+      pinnedTooltip.style('display', 'none');
+      return;
+    }
+    const px = current.xScale(pinnedPoint.x);
+    const py = current.yScale(pinnedPoint.y);
+    if (!Number.isFinite(px) || !Number.isFinite(py) || px < 0 || py < 0 || px > innerWidth || py > innerHeight) {
+      pinnedTooltip.style('display', 'none');
+      return;
+    }
+    pinnedTooltip.style('display', 'block');
+    const svgRect = svgNode.getBoundingClientRect();
+    const containerRect = container.getBoundingClientRect();
+    const scale = svgRect.width > 0 ? svgRect.width / width : 1;
+    const mx = svgRect.left - containerRect.left - container.clientLeft + (CHART_MARGIN.left + px) * scale;
+    const my = svgRect.top - containerRect.top - container.clientTop + (CHART_MARGIN.top + py) * scale;
+    const pos = computeTooltipPosition(mx, my, pinnedTooltip, container);
+    pinnedTooltip.style('left', `${pos.left}px`).style('top', `${pos.top}px`);
+  };
+  const unpinTooltip = () => {
+    pinnedPoint = null;
+    pinnedTooltip.style('display', 'none').html('');
+  };
+  const pinTooltip = (point: ChartPoint) => {
+    pinnedPoint = point;
+    pinnedTooltip.html(
+      `<button type="button" class="chart-tooltip-close" aria-label="Close point details" title="Close (Esc)">×</button>${formatTooltip(point, options)}`
+    );
+    pinnedTooltip.select('.chart-tooltip-close').on('click', unpinTooltip);
+    hideTooltip(tooltip, rulerGroup);
+    positionPinnedTooltip();
+  };
+  clearPinnedTooltip = unpinTooltip;
   const clearHoverState = () => {
     if (!interaction.hoveredSeriesId && !interaction.hoveredPointKey) return;
     interaction.hoveredSeriesId = null;
@@ -1216,6 +1265,10 @@ export function renderInferenceCurveChart(
       rulerGroup.style('display', 'block');
       verticalRuler.attr('x1', current.xScale(point.x)).attr('x2', current.xScale(point.x));
       horizontalRuler.attr('y1', current.yScale(point.y)).attr('y2', current.yScale(point.y));
+      if (pinnedPoint && getChartPointKey(pinnedPoint) === getChartPointKey(point)) {
+        tooltip.style('opacity', 0).style('display', 'none');
+        return;
+      }
       tooltip
         .style('opacity', 1)
         .style('display', 'block')
@@ -1236,26 +1289,53 @@ export function renderInferenceCurveChart(
 
     clearHoverState();
   };
-  const selectSeriesFromPointer = (event: PointerEvent) => {
+  // Click a point to pin its details, click a curve to highlight it, and
+  // click empty chart space to clear both. Drags (pan) are ignored.
+  const handleChartClickFromPointer = (event: PointerEvent) => {
+    const downPosition = pointerDownPosition;
+    pointerDownPosition = null;
     if (draggingLineLabel) return;
     if (!isPrimaryPointerSelection(event)) return;
-    const point = findNearestPointFromPointer(event);
-    if (point) {
-      setHoveredPoint(point);
-      toggleSelectedSeries(event, point.seriesId);
-      suppressNextSvgClick = true;
+    if (
+      !downPosition ||
+      Math.hypot(event.clientX - downPosition.x, event.clientY - downPosition.y) > CLICK_MOVE_TOLERANCE
+    ) {
       return;
     }
-
     const svgNode = svg.node();
     const target = event.target instanceof Element ? event.target : null;
     if (!svgNode || !target || !svgNode.contains(target)) return;
+    if (target.closest('.line-label')) return;
+
+    const point = findNearestPointFromPointer(event);
+    if (point) {
+      stopChartInteractionEvent(event);
+      setHoveredPoint(point);
+      if (pinnedPoint && getChartPointKey(pinnedPoint) === getChartPointKey(point)) {
+        unpinTooltip();
+        interaction.selectedSeriesId = null;
+      } else {
+        pinTooltip(point);
+        interaction.selectedSeriesId = point.seriesId;
+      }
+      applyInteraction();
+      return;
+    }
+
     const path = target.closest<SVGPathElement>('.roofline-path');
-    if (!path || !svgNode.contains(path)) return;
-    const entry = d3.select<SVGPathElement, { key: string }>(path).datum();
-    if (!entry?.key) return;
-    toggleSelectedSeries(event, entry.key);
-    suppressNextSvgClick = true;
+    const entry = path && svgNode.contains(path)
+      ? d3.select<SVGPathElement, { key: string }>(path).datum()
+      : null;
+    if (entry?.key) {
+      toggleSelectedSeries(event, entry.key);
+      return;
+    }
+
+    if (pinnedPoint) unpinTooltip();
+    if (!interaction.selectedSeriesId) return;
+    interaction.selectedSeriesId = null;
+    interaction.hoveredPointKey = null;
+    applyInteraction();
   };
 
   const renderGridAxes = (xs: ContinuousScale, ys: ContinuousScale) => {
@@ -1302,6 +1382,7 @@ export function renderInferenceCurveChart(
       }
     });
     applyInteraction();
+    positionPinnedTooltip();
   };
 
   renderGridAxes(xScale, yScale);
@@ -1330,21 +1411,18 @@ export function renderInferenceCurveChart(
   svg.on('pointermove.chart-hover', (event) => {
     syncHoverFromPointer(event);
   });
+  svg.node()?.addEventListener(
+    'pointerdown',
+    (event) => {
+      pointerDownPosition = { x: event.clientX, y: event.clientY };
+    },
+    { capture: true }
+  );
   svg.on('pointerup.chart-select', (event) => {
-    selectSeriesFromPointer(event);
+    handleChartClickFromPointer(event);
   });
   svg.on('pointerleave.chart-hover', () => {
     clearHoverState();
-  });
-  svg.on('click', () => {
-    if (suppressNextSvgClick) {
-      suppressNextSvgClick = false;
-      return;
-    }
-    if (!interaction.selectedSeriesId) return;
-    interaction.selectedSeriesId = null;
-    interaction.hoveredPointKey = null;
-    applyInteraction();
   });
   svg.on('dblclick', () => {
     svg.transition().duration(180).call(zoom.transform, d3.zoomIdentity);
