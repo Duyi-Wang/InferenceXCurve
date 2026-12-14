@@ -36,10 +36,12 @@ import {
   getInferenceCurveColorSourceSeries,
   getInferenceCurvePointDcp,
   getInferenceCurvePointGpuCount,
+  getInferenceCurvePointHourlyCost,
   getInferenceCurveTcoHardware,
   getInferenceCurveTitle,
   getInferenceCurveXAxisLabel,
   getInferenceCurveYAxisLabel,
+  INFERENCE_CURVE_HOST_MEMORY_PRICING,
   INFERENCE_CURVE_MARGIN,
   INFERENCE_CURVE_TCO_COSTS,
   normalizeInferenceCurveLineLabelPositions,
@@ -50,13 +52,15 @@ import {
   type InferenceCurveChartOptions,
   type InferenceCurveE2ENormalizedInteractivityPercentile,
   type InferenceCurveE2ENormalizedInteractivityPercentiles,
+  type InferenceCurveHostMemoryPricing,
   type InferenceCurveLatencyPercentile,
   type InferenceCurveLatencyPercentiles,
   type InferenceCurveLineLabelPositions,
   type InferenceCurveSeries,
   type InferenceCurveXAxisMetric,
   type InferenceCurveYAxisMetric,
-  type InferenceCurveTcoCostMode
+  type InferenceCurveTcoCostMode,
+  type InferenceCurveTcoMemoryBasis
 } from './inferenceCurveChart';
 
 const app = document.querySelector<HTMLDivElement>('#inferencex-workspace-root')!;
@@ -83,6 +87,7 @@ interface AppState {
   chartMetric: InferenceCurveXAxisMetric;
   chartYMetric: InferenceCurveYAxisMetric;
   tcoCostMode: InferenceCurveTcoCostMode;
+  tcoMemoryBasis: InferenceCurveTcoMemoryBasis;
   tcoCustomCosts: Record<string, number>;
   latencyPercentile: InferenceCurveLatencyPercentile;
   activeSeriesIds: Set<string>;
@@ -171,6 +176,7 @@ interface PersistedAppState {
   chartMetric?: InferenceCurveXAxisMetric;
   chartYMetric?: InferenceCurveYAxisMetric;
   tcoCostMode?: InferenceCurveTcoCostMode;
+  tcoMemoryBasis?: InferenceCurveTcoMemoryBasis;
   tcoCustomCosts?: Record<string, number>;
   latencyPercentile?: InferenceCurveLatencyPercentile;
   activeSeriesIds?: string[];
@@ -480,6 +486,8 @@ const hiddenPointKeys = [
   'disagg',
   'is_multinode',
   'kv_offload',
+  'kv_offload_dram_gb',
+  'kv_offload_nvme_gb',
   'spec_decoding',
   'spec_algorithm',
   'spec_draft_model',
@@ -511,7 +519,8 @@ const pointConfigSplitKeys = [
   'decode_ep',
   'decode_dcp_size',
   'decode_dp_attention',
-  ...hiddenPointKeys.filter((key) => !key.includes('cache_hit_rate'))
+  // Measured rates and per-point pool sizes vary within one config, so they never split it.
+  ...hiddenPointKeys.filter((key) => !key.includes('cache_hit_rate') && !key.endsWith('_gb'))
 ] as const;
 // Point columns whose data-panel display is normalized to two decimal places.
 const DECIMAL_DISPLAY_KEYS = new Set([
@@ -798,6 +807,7 @@ function restorePersistedState(value: unknown): PersistedAppState {
     chartMetric: normalizeChartMetric(value.chartMetric),
     chartYMetric: value.chartYMetric === 'totalTokensPerDollar' ? 'totalTokensPerDollar' : 'throughput',
     tcoCostMode: normalizeTcoCostMode(value.tcoCostMode),
+    tcoMemoryBasis: value.tcoMemoryBasis === 'by-use' ? 'by-use' : 'provisioned',
     tcoCustomCosts: normalizeTcoCustomCosts(value.tcoCustomCosts),
     latencyPercentile: normalizeLatencyPercentile(value.latencyPercentile),
     collapsedEditorGroups: readPersistedStringArray(value.collapsedEditorGroups),
@@ -849,6 +859,7 @@ function restoreAppState(defaults: AppState, saved: PersistedAppState, series: I
     chartMetric: saved.chartMetric ?? defaults.chartMetric,
     chartYMetric: saved.chartYMetric ?? defaults.chartYMetric,
     tcoCostMode: saved.tcoCostMode ?? defaults.tcoCostMode,
+    tcoMemoryBasis: saved.tcoMemoryBasis ?? defaults.tcoMemoryBasis,
     tcoCustomCosts: saved.tcoCustomCosts ?? defaults.tcoCustomCosts,
     latencyPercentile: saved.latencyPercentile ?? defaults.latencyPercentile,
     activeSeriesIds:
@@ -892,6 +903,7 @@ function serializeAppState(): PersistedAppState {
     chartMetric: state.chartMetric,
     chartYMetric: state.chartYMetric,
     tcoCostMode: state.tcoCostMode,
+    tcoMemoryBasis: state.tcoMemoryBasis,
     tcoCustomCosts: state.tcoCustomCosts,
     latencyPercentile: state.latencyPercentile,
     activeSeriesIds: Array.from(state.activeSeriesIds),
@@ -1796,9 +1808,22 @@ function getTcoHourlyCosts(): Record<string, number> {
   ));
 }
 
+// Only Agentic points declare their KV offload pools, and only the owning tier
+// prices a whole server; rental and custom costs are market prices and stay unchanged.
+function canPriceTcoHostMemoryByUse(): boolean {
+  return state.tcoCostMode === 'hyperscaler' && isAgenticTraceView(currentSeries);
+}
+
+function getTcoHostMemoryPricing(): InferenceCurveHostMemoryPricing | null {
+  return state.tcoMemoryBasis === 'by-use' && canPriceTcoHostMemoryByUse()
+    ? tcoPriceSnapshot?.hostMemory ?? INFERENCE_CURVE_HOST_MEMORY_PRICING
+    : null;
+}
+
 function getTcoCostModeLabel(): string {
   if (state.tcoCostMode === 'custom') return 'Custom GPU Cost';
-  return state.tcoCostMode === 'rental' ? 'Rental' : 'Owning at Large Hyperscaler Volume';
+  if (state.tcoCostMode === 'rental') return 'Rental';
+  return `Owning at Large Hyperscaler Volume${getTcoHostMemoryPricing() ? ', Host Memory by Use' : ''}`;
 }
 
 function renderTcoControls(): void {
@@ -1814,11 +1839,13 @@ function renderTcoControls(): void {
   if (panel.hidden) return;
   const lines = getFilteredSeriesForChart();
   const costs = getTcoHourlyCosts();
-  const priceSourceUrl = `${INFERENCEX_TCO_REPOSITORY}/blob/${tcoPriceSnapshot?.revision ?? 'e41635bf390819d5af61ed4e8935f87b298e36d4'}/packages/constants/src/gpu-keys.ts`;
-  const priceSourceTitle = tcoPriceSnapshot?.sourceTitle ?? 'SemiAnalysis July 2026 Pricing Surveys & AI Cloud TCO Model';
+  const priceSourceRoot = `${INFERENCEX_TCO_REPOSITORY}/blob/${tcoPriceSnapshot?.revision ?? '8c2e2f20bd8ed82b034be5c145e771870643cb48'}/packages`;
+  const priceSourceUrl = `${priceSourceRoot}/constants/src/gpu-keys.ts`;
+  const priceSourceTitle = tcoPriceSnapshot?.sourceTitle ?? 'SemiAnalysis Market July 2026 Pricing Surveys & AI Cloud TCO Model';
   const lastChecked = tcoPriceSnapshot
     ? `Last checked: ${new Date(tcoPriceSnapshot.checkedAt).toLocaleString()}`
-    : 'Bundled prices: September 20, 2026';
+    : 'Bundled prices: December 14, 2026';
+  const hostMemory = getTcoHostMemoryPricing();
   const hardwareLabels = new Map(lines.map((line) => {
     const hardware = getInferenceCurveTcoHardware(line);
     return [hardware, hardware.startsWith('line:') ? line.name : hardware.toUpperCase()];
@@ -1827,6 +1854,15 @@ function renderTcoControls(): void {
     const cost = costs[getInferenceCurveTcoHardware(line)];
     return state.activeSeriesIds.has(line.id) && !(Number.isFinite(cost) && cost > 0);
   });
+  // Points priced on the provisioned basis that lack the pools or hardware figure by-use needs.
+  const unpricedByUsePoints = hostMemory
+    ? lines.filter((line) => state.activeSeriesIds.has(line.id)).flatMap((line) =>
+      line.points.filter((point) => point.hidden !== true &&
+        state.selectedPrecisions.has(String(point.precision ?? getSeriesPrecision(line))) &&
+        Number.isFinite(getInferenceCurvePointHourlyCost(point, line, costs)) &&
+        !Number.isFinite(getInferenceCurvePointHourlyCost(point, line, costs, hostMemory)))
+    ).length
+    : 0;
   panel.innerHTML = `
     <div class="tco-heading">
       <label>Cost basis
@@ -1836,11 +1872,20 @@ function renderTcoControls(): void {
           <option value="custom" ${state.tcoCostMode === 'custom' ? 'selected' : ''}>Custom</option>
         </select>
       </label>
+      ${canPriceTcoHostMemoryByUse() ? `
+        <label title="Provisioned prices every point at the hardware's published owning TCO, which includes all of the server's host DRAM. By Use credits back the host DRAM a point did not use and adds the NVMe it did.">Host memory
+          <select id="tco-memory-basis">
+            <option value="provisioned" ${state.tcoMemoryBasis === 'provisioned' ? 'selected' : ''}>Provisioned</option>
+            <option value="by-use" ${state.tcoMemoryBasis === 'by-use' ? 'selected' : ''}>By Use</option>
+          </select>
+        </label>
+      ` : ''}
       <span>Total input + output tokens / GPU / second × 3600 ÷ $ / GPU-hour</span>
     </div>
     <div class="tco-rates">
       ${[...hardwareLabels].map(([hardware, label]) => `
-        <label><span>${escapeHtml(label)} <small>($/GPU-hour)</small></span>
+        <label><span>${escapeHtml(label)} <small>($/GPU-hour${hostMemory && Object.hasOwn(hostMemory.provisionedDramGbPerGpu, hardware)
+          ? `, ${hostMemory.provisionedDramGbPerGpu[hardware]} GB DRAM provisioned` : ''})</small></span>
           <input type="number" min="0.000001" step="any" placeholder="Set cost"
             aria-label="${escapeAttribute(label)} hourly GPU cost"
             data-tco-hardware="${escapeAttribute(hardware)}"
@@ -1853,8 +1898,10 @@ function renderTcoControls(): void {
       <span>${escapeHtml(lastChecked)} · Auto-check every 24 hours on page load</span>
     </div>
     <p>Preset source: <a href="${escapeAttribute(priceSourceUrl)}" target="_blank" rel="noopener noreferrer">InferenceX published prices</a> · ${escapeHtml(priceSourceTitle)}. Custom prices are saved in this browser.</p>
+    ${hostMemory ? `<p>Host memory by use: $/GPU-hour + (${hostMemory.serverDramGbPerGpu} GB + KV offload DRAM pool ÷ GPUs − provisioned DRAM/GPU) × $${hostMemory.dramUsdPerGbHour}/GB-hour + (KV offload NVMe pool ÷ GPUs) × $${hostMemory.nvmeUsdPerGbHour}/GB-hour · <a href="${escapeAttribute(`${priceSourceRoot}/app/src/lib/benchmarks/memory-basis.ts`)}" target="_blank" rel="noopener noreferrer">InferenceX host memory pricing</a></p>` : ''}
     ${tcoPriceError ? `<p class="tco-missing" role="status">${escapeHtml(tcoPriceError)}</p>` : ''}
     ${missingLines.length ? `<p class="tco-missing" role="status">${missingLines.length} active line(s) have no GPU cost and are omitted from this chart. Select Custom and enter a positive hourly cost.</p>` : ''}
+    ${unpricedByUsePoints ? `<p class="tco-missing" role="status">${unpricedByUsePoints} point(s) on active lines cannot be priced by use and are omitted: their KV offload pool is not declared, or the hardware has no modeled host DRAM. Update synced data to load declared pools, or select Provisioned.</p>` : ''}
   `;
   panel.querySelector<HTMLButtonElement>('#refresh-tco-prices')!.onclick = () => { void refreshInferenceXTcoPrices(true); };
   panel.querySelector<HTMLSelectElement>('#tco-cost-mode')!.onchange = (event) => {
@@ -1864,6 +1911,14 @@ function renderTcoControls(): void {
     renderAll();
     scheduleLocalSave();
   };
+  const memoryBasisSelect = panel.querySelector<HTMLSelectElement>('#tco-memory-basis');
+  if (memoryBasisSelect) {
+    memoryBasisSelect.onchange = () => {
+      state.tcoMemoryBasis = memoryBasisSelect.value === 'by-use' ? 'by-use' : 'provisioned';
+      renderAll();
+      scheduleLocalSave();
+    };
+  }
   panel.querySelectorAll<HTMLInputElement>('input[data-tco-hardware]').forEach((input) => {
     input.onchange = () => {
       const cost = input.valueAsNumber;
@@ -1888,6 +1943,7 @@ function getChartOptions(): InferenceCurveChartOptions {
     xMetric: state.chartMetric,
     yMetric: state.chartYMetric,
     tcoHourlyCosts: getTcoHourlyCosts(),
+    tcoHostMemory: getTcoHostMemoryPricing(),
     yLabel: getInferenceCurveYAxisLabel(state.chartYMetric),
     ...(latencyPercentile ? { latencyPercentile } : {}),
     activeSeriesIds: state.activeSeriesIds,
@@ -4760,7 +4816,8 @@ function renderLegend(): void {
     'maximize',
     state.latencyPercentile,
     state.chartYMetric,
-    getTcoHourlyCosts()
+    getTcoHourlyCosts(),
+    getTcoHostMemoryPricing()
   );
   const groupById = new Map(filteredSeries.map((line) => [line.id, line.group?.trim() ?? '']));
   const query = state.search.trim().toLowerCase();
@@ -5363,6 +5420,8 @@ function seriesToDrafts(series: InferenceCurveSeries[]): SeriesDraft[] {
         disagg: formatPointFieldValue(point.disagg),
         is_multinode: formatPointFieldValue(point.is_multinode),
         kv_offload: formatPointFieldValue(point.kv_offload),
+        kv_offload_dram_gb: formatPointFieldValue(point.kv_offload_dram_gb),
+        kv_offload_nvme_gb: formatPointFieldValue(point.kv_offload_nvme_gb),
         spec_decoding: formatPointFieldValue(point.spec_decoding ?? (
           isAgenticTraceSequence(getSeriesIslOsl(line)) && line.mtp
             ? getSeriesMtpFilter(line) === MTP_VALUE ? 'mtp' : 'none'
@@ -5528,6 +5587,8 @@ function draftsToSeriesInternal(drafts: SeriesDraft[]): InferenceCurveSeries[] {
         const disagg = parseBoolean(row.disagg);
         const isMultinode = parseBoolean(row.is_multinode);
         const kvOffload = (row.kv_offload ?? '').trim();
+        const kvOffloadDramGb = parseNumber(row.kv_offload_dram_gb);
+        const kvOffloadNvmeGb = parseNumber(row.kv_offload_nvme_gb);
         const serverGpuCacheHitRate = parseNumber(row.server_gpu_cache_hit_rate);
         const serverExternalCacheHitRate = parseNumber(row.server_external_cache_hit_rate);
         const serverCpuCacheHitRate = parseNumber(row.server_cpu_cache_hit_rate);
@@ -5562,6 +5623,8 @@ function draftsToSeriesInternal(drafts: SeriesDraft[]): InferenceCurveSeries[] {
         if (disagg !== null) point.disagg = disagg;
         if (isMultinode !== null) point.is_multinode = isMultinode;
         if (kvOffload) point.kv_offload = kvOffload;
+        if (kvOffloadDramGb !== null) point.kv_offload_dram_gb = kvOffloadDramGb;
+        if (kvOffloadNvmeGb !== null) point.kv_offload_nvme_gb = kvOffloadNvmeGb;
         if (row.spec_decoding?.trim()) point.spec_decoding = row.spec_decoding.trim();
         if (row.spec_algorithm?.trim()) point.spec_algorithm = row.spec_algorithm.trim();
         if (row.spec_draft_model?.trim()) point.spec_draft_model = row.spec_draft_model.trim();
@@ -5769,6 +5832,10 @@ function detectPointHeaderMap(headerRow: string[]): Map<number, string> | null {
     ['offload', 'kv_offload'],
     ['offload mode', 'kv_offload'],
     ['offload_mode', 'kv_offload'],
+    ['kv offload dram (gb)', 'kv_offload_dram_gb'],
+    ['kv_offload_dram_gb', 'kv_offload_dram_gb'],
+    ['kv offload nvme (gb)', 'kv_offload_nvme_gb'],
+    ['kv_offload_nvme_gb', 'kv_offload_nvme_gb'],
     ['chip cache hit rate', 'server_gpu_cache_hit_rate'],
     ['gpu cache hit rate', 'server_gpu_cache_hit_rate'],
     ['server_gpu_cache_hit_rate', 'server_gpu_cache_hit_rate'],
@@ -6322,6 +6389,7 @@ function createInitialState(series: InferenceCurveSeries[]): AppState {
     chartMetric: 'interactivity',
     chartYMetric: 'throughput',
     tcoCostMode: 'hyperscaler',
+    tcoMemoryBasis: 'provisioned',
     tcoCustomCosts: {},
     latencyPercentile: DEFAULT_LATENCY_PERCENTILE,
     activeSeriesIds: new Set(visibleSeries.map((line) => line.id)),
@@ -8162,6 +8230,8 @@ const POINT_IMPORT_ALIASES: Record<string, string[]> = {
     'Offload Mode',
     'offload mode'
   ],
+  kv_offload_dram_gb: ['kv_offload_dram_gb', 'KV Offload DRAM (GB)', 'metrics.kv_offload_dram_gb'],
+  kv_offload_nvme_gb: ['kv_offload_nvme_gb', 'KV Offload NVMe (GB)', 'metrics.kv_offload_nvme_gb'],
   server_gpu_cache_hit_rate: [
     'server_gpu_cache_hit_rate',
     'server_metrics.cache.gpu_cache_hit_rate',
@@ -8543,6 +8613,10 @@ function importedPointFromBenchmarkRecord(
   if (decodeDpa !== undefined) point.decode_dp_attention = decodeDpa;
   if (prefillDpa !== undefined && prefillDpa === decodeDpa) point.dp_attention = prefillDpa;
   if (offload.label) point.kv_offload = offload.label;
+  const kvOffloadDramGb = readMetricNumber(record, POINT_IMPORT_ALIASES.kv_offload_dram_gb!);
+  const kvOffloadNvmeGb = readMetricNumber(record, POINT_IMPORT_ALIASES.kv_offload_nvme_gb!);
+  if (kvOffloadDramGb !== null) point.kv_offload_dram_gb = kvOffloadDramGb;
+  if (kvOffloadNvmeGb !== null) point.kv_offload_nvme_gb = kvOffloadNvmeGb;
   if (isAgentic) point.spec_decoding = specMethod;
   const specAlgorithm = readMetricString(record, POINT_IMPORT_ALIASES.spec_algorithm!);
   const specDraftModel = readMetricString(record, POINT_IMPORT_ALIASES.spec_draft_model!);
@@ -8649,6 +8723,8 @@ function mergeImportedSeries(series: InferenceCurveSeries[]): InferenceCurveSeri
         point.endToEndPercentiles,
         point.e2eNormalizedInteractivityPercentiles,
         point.kv_offload,
+        point.kv_offload_dram_gb,
+        point.kv_offload_nvme_gb,
         point.spec_decoding,
         point.spec_algorithm,
         point.spec_draft_model,
@@ -9214,7 +9290,8 @@ function buildChartCsvRows(mode: CsvExportMode): string[][] {
     'maximize',
     state.latencyPercentile,
     state.chartYMetric,
-    getTcoHourlyCosts()
+    getTcoHourlyCosts(),
+    getTcoHostMemoryPricing()
   );
   const currentPointByKey = new Map<string, { roof: boolean }>();
   currentPrepared.forEach((series) => {
@@ -9292,7 +9369,9 @@ function buildChartCsvRows(mode: CsvExportMode): string[][] {
       'Note',
       'Speculative Decoding',
       'Spec Algorithm',
-      'Draft Model'
+      'Draft Model',
+      'KV Offload DRAM (GB)',
+      'KV Offload NVMe (GB)'
     ]
   ];
 
@@ -9368,7 +9447,9 @@ function buildChartCsvRows(mode: CsvExportMode): string[][] {
         String(point.label ?? ''),
         String(point.spec_decoding ?? ''),
         String(point.spec_algorithm ?? ''),
-        String(point.spec_draft_model ?? '')
+        String(point.spec_draft_model ?? ''),
+        formatExportValue(point.kv_offload_dram_gb),
+        formatExportValue(point.kv_offload_nvme_gb)
       ]);
     });
   });
@@ -9564,7 +9645,8 @@ function getExportLegendItems(): ExportLegendItem[] {
     'maximize',
     state.latencyPercentile,
     state.chartYMetric,
-    getTcoHourlyCosts()
+    getTcoHourlyCosts(),
+    getTcoHostMemoryPricing()
   );
   const groupById = new Map(filteredSeries.map((line) => [line.id, line.group?.trim() ?? '']));
   const query = state.search.trim().toLowerCase();

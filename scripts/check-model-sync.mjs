@@ -223,7 +223,37 @@ try {
     'A missing curve must still be added');
   assert.equal(sync.hasInferenceXSyncSeriesUpdate(line, 'different-source-data', legacy), true,
     'A locally edited curve must not replace the saved upstream baseline');
-  console.log('Official model aliases, API parameters, merged curves, and K3.1 Agentic metadata passed.');
+
+  // Declared KV offload pools price owning TCO by host memory use.
+  const offloadRow = {
+    ...agentic, benchmark_type: 'agentic_traces', date: '2026-12-08', spec_method: 'none',
+    conc: 1, offload_mode: 'on', num_prefill_gpu: 4, num_decode_gpu: 4
+  };
+  globalThis.fetch = async () => Response.json([
+    { ...offloadRow, metrics: { p90_intvty: 100, tput_per_gpu: 200, kv_offloading: 'dram-nvme',
+      kv_offload_backend: 'umbp', kv_offload_dram_gb: 64, kv_offload_nvme_gb: 2000 } },
+    { ...offloadRow, conc: 2, metrics: { p90_intvty: 90, tput_per_gpu: 300, kv_offloading: 'dram',
+      kv_offload_backend: 'hicache' } }
+  ]);
+  const pooled = (await sync.fetchInferenceXSyncSeries([agentic])).series[0];
+  const [twoTier, undeclared] = pooled.points.toSorted((a, b) => a.concurrency - b.concurrency);
+  assert.equal(twoTier.kv_offload, 'KV offload DRAM-NVME via UMBP',
+    'A two-tier target is not split into a DRAM target and an nvme backend');
+  assert.equal(twoTier.kv_offload_dram_gb, 64);
+  assert.equal(twoTier.kv_offload_nvme_gb, 2000);
+  assert.equal(undeclared.kv_offload, 'KV offload DRAM via HICACHE');
+  assert.ok(!('kv_offload_dram_gb' in undeclared) && !('kv_offload_nvme_gb' in undeclared));
+  const unpooled = structuredClone(pooled);
+  unpooled.points.forEach((point) => {
+    delete point.kv_offload_dram_gb;
+    delete point.kv_offload_nvme_gb;
+  });
+  assert.equal(sync.hasInferenceXSyncSeriesUpdate(pooled, sync.fingerprintInferenceCurveSeries(unpooled), unpooled), true,
+    'Newly declared pools change by-use TCO, so they stage an update');
+  assert.equal(sync.hasInferenceXSyncSeriesUpdate(pooled, sync.fingerprintInferenceCurveSeries(pooled), pooled), false);
+  assert.equal(sync.hasInferenceXSyncSeriesUpdate(line, legacyFingerprint, legacy), false,
+    'Curves without declared pools keep their saved fingerprint');
+  console.log('Official model aliases, API parameters, merged curves, K3.1 Agentic metadata, and KV offload pools passed.');
 } finally {
   globalThis.fetch = originalFetch;
   await server.close();

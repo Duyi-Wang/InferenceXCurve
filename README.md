@@ -79,6 +79,16 @@ include input and output tokens; it is already normalized per GPU, so neither
 the ISL/OSL ratio nor GPU count is multiplied again. Fixed-length and Agentic
 charts use the same formula.
 
+On Agentic charts with the owning cost basis, **Host memory** switches between
+**Provisioned** (the published owning TCO, which includes all of the server's
+host DRAM) and **By Use**, matching the InferenceX host memory basis:
+`$/GPU-hour + (16 GB + KV offload DRAM pool ÷ GPUs − provisioned DRAM/GPU) ×
+DRAM $/GB-hour + (KV offload NVMe pool ÷ GPUs) × NVMe $/GB-hour`. Pool sizes
+are the point's `KV Offload DRAM (GB)` and `KV Offload NVMe (GB)`. A point that
+offloads to a tier without a declared pool, or whose hardware has no modeled
+host DRAM (such as GB200/GB300), is omitted instead of falling back to the
+provisioned price. Rental and custom costs are market prices and stay unchanged.
+
 Cost presets cover owning at large hyperscaler volume and rental. On page load,
 the app refreshes the public InferenceX price sources if the last successful
 check was at least 24 hours ago. **Refresh Prices** checks immediately. The UI
@@ -89,9 +99,9 @@ available; otherwise the app reads the raw default-branch files directly.
 
 Successful checks are cached under `inferencex-curve:tco-prices:v1`. Network
 failures or unsupported upstream formats keep the last good cache, falling
-back to the bundled September 20, 2026 prices when no cache exists. The app
-parses price literals and the owning-cost adjustment without executing upstream
-code. The published prices reference SemiAnalysis pricing surveys and its AI
+back to the bundled December 14, 2026 prices when no cache exists. The app
+parses price literals, the owning-cost adjustments, and the by-use host memory
+rates without executing upstream code. The published prices reference SemiAnalysis pricing surveys and its AI
 Cloud TCO Model; this updates when InferenceX publishes new prices.
 
 **Custom** starts from the selected

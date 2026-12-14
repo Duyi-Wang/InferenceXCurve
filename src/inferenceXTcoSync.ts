@@ -1,8 +1,12 @@
+import type { InferenceCurveHostMemoryPricing } from './inferenceCurveChart';
+
 export interface InferenceXTcoPriceSnapshot {
   revision: string;
   checkedAt: string;
   sourceTitle: string;
   costs: Record<string, { hyperscaler: number; rental: number }>;
+  /** By-use host memory pricing; absent from snapshots cached before it was published. */
+  hostMemory?: InferenceCurveHostMemoryPricing;
 }
 
 export const INFERENCEX_TCO_REPOSITORY = 'https://github.com/SemiAnalysisAI/InferenceX-app';
@@ -23,7 +27,15 @@ export function readInferenceXTcoPriceSnapshot(value: unknown): InferenceXTcoPri
     typeof value.sourceTitle !== 'string' || !value.sourceTitle.trim()) return null;
   const costs = readPriceEntries(value.costs, 'hyperscaler', 'rental');
   if (!costs) return null;
-  return { revision: value.revision, checkedAt: value.checkedAt, sourceTitle: value.sourceTitle, costs };
+  const hostMemory = value.hostMemory === undefined ? undefined : readHostMemoryPricing(value.hostMemory);
+  if (hostMemory === null) return null;
+  return {
+    revision: value.revision,
+    checkedAt: value.checkedAt,
+    sourceTitle: value.sourceTitle,
+    costs,
+    ...(hostMemory ? { hostMemory } : {})
+  };
 }
 
 export async function fetchInferenceXTcoPrices(): Promise<InferenceXTcoPriceSnapshot> {
@@ -42,15 +54,16 @@ export async function fetchInferenceXTcoPrices(): Promise<InferenceXTcoPriceSnap
     // Fetch and validate all raw files before replacing any cached prices.
   }
   const root = `https://raw.githubusercontent.com/SemiAnalysisAI/InferenceX-app/${revision}`;
-  const [registry, policy, attribution] = await Promise.all([
+  const [registry, policy, attribution, memoryBasis] = await Promise.all([
     'packages/constants/src/gpu-keys.ts',
     'packages/app/src/lib/catalog/constants.ts',
-    'packages/constants/src/tco.ts'
+    'packages/constants/src/tco.ts',
+    'packages/app/src/lib/benchmarks/memory-basis.ts'
   ].map(async (path) => (await fetchPriceSource(`${root}/${path}`)).text()));
   return {
     revision,
     checkedAt: new Date().toISOString(),
-    ...parseInferenceXTcoSources(registry!, policy!, attribution!)
+    ...parseInferenceXTcoSources(registry!, policy!, attribution!, memoryBasis!)
   };
 }
 
@@ -65,30 +78,90 @@ async function fetchPriceSource(url: string): Promise<Response> {
 export function parseInferenceXTcoSources(
   registry: string,
   policy: string,
-  attribution: string
-): Pick<InferenceXTcoPriceSnapshot, 'costs' | 'sourceTitle'> {
-  const declaration = /\bexport\s+const\s+HW_REGISTRY\b[^=]*=\s*/u.exec(registry);
-  if (!declaration) throw new Error('Upstream hardware price registry was not found.');
-  const entries = parseLiteralObject(registry.slice(declaration.index + declaration[0].length));
-  const costs = isRecord(entries) ? readPriceEntries(entries, 'costh', 'costr') : null;
+  attribution: string,
+  memoryBasis: string
+): Pick<InferenceXTcoPriceSnapshot, 'costs' | 'sourceTitle' | 'hostMemory'> {
+  const entries = readLiteralDeclaration(registry, 'HW_REGISTRY');
+  if (!entries) throw new Error('Upstream hardware price registry was not found.');
+  const costs = readPriceEntries(entries, 'costh', 'costr');
   if (!costs) throw new Error('Upstream hardware prices have an unsupported format.');
 
-  // Follow the upstream default owning basis, including Google's internal cost.
+  // Follow the upstream default owning basis, including internal owner costs.
   // Fail on an unfamiliar policy instead of silently substituting a wrong rate.
   const basis = /DEFAULT_TCO_BASIS[^=]*=\s*['"](internal|external)['"]/u.exec(policy)?.[1];
-  const compactPolicy = policy.replace(/\/\*[\s\S]*?\*\//gu, '').replace(/\/\/[^\n]*/gu, '').replace(/\s+/gu, '');
-  if (!basis || !compactPolicy.includes("costh:basis==='internal'?(internalCost??entry.costh):entry.costh") ||
-    !compactPolicy.includes('costr:entry.costr')) {
+  const compactPolicy = compactSource(policy);
+  if (!basis || !compactPolicy.includes('constinternalCost=INTERNAL_OWNER_COST[base];') ||
+    !compactPolicy.includes("costh:basis==='internal'?(internalCost??entry.costh??0):(entry.costh??0)") ||
+    !compactPolicy.includes('costr:entry.costr??0')) {
     throw new Error('Upstream pricing policy changed; existing prices were kept.');
   }
-  const override = /const\s+internalCost\s*=\s*base\s*===\s*['"]([a-z0-9]+)['"]\s*\?\s*([\d.]+)\s*:\s*undefined\s*;/u.exec(policy);
-  if (!override || !costs[override[1]!] || !isPrice(Number(override[2]))) {
+  const overrides = readLiteralDeclaration(policy, 'INTERNAL_OWNER_COST');
+  if (!overrides ||
+    !Object.entries(overrides).every(([hardware, cost]) => Object.hasOwn(costs, hardware) && isPrice(cost))) {
     throw new Error('Upstream owning-cost adjustment has an unsupported format.');
   }
-  if (basis === 'internal') costs[override[1]!]!.hyperscaler = Number(override[2]);
+  if (basis === 'internal') {
+    Object.entries(overrides).forEach(([hardware, cost]) => { costs[hardware]!.hyperscaler = cost as number; });
+  }
   const sourceTitle = /\bTCO_SOURCE_TITLE\s*=\s*['"]([^'"\n]+)['"]/u.exec(attribution)?.[1];
   if (!sourceTitle) throw new Error('Upstream price attribution was not found.');
-  return { costs, sourceTitle };
+  return { costs, sourceTitle, hostMemory: parseHostMemoryPricing(memoryBasis) };
+}
+
+// By-use host memory pricing. The chart reimplements this formula, so reject any
+// upstream change to it instead of pricing with constants that no longer mean the same.
+function parseHostMemoryPricing(source: string): InferenceCurveHostMemoryPricing {
+  const compact = compactSource(source);
+  if (![
+    "constdramPool=point.kv_offload_dram_gb??(tiers.has('dram')?undefined:0);",
+    "constnvmePool=tiers.has('nvme')?point.kv_offload_nvme_gb:0;",
+    'dramGbPerGpu:SERVER_DRAM_GB_PER_GPU+dramPool/gpus',
+    'nvmeGbPerGpu:nvmePool/gpus',
+    'costh+(use.dramGbPerGpu-provisioned)*DRAM_USD_PER_GB_HOUR+use.nvmeGbPerGpu*NVME_USD_PER_GB_HOUR'
+  ].every((rule) => compact.includes(rule))) {
+    throw new Error('Upstream by-use host memory policy changed; existing prices were kept.');
+  }
+  const readRate = (name: string): unknown => {
+    const value = new RegExp(`\\bexport\\s+const\\s+${name}\\s*=\\s*(\\d+(?:\\.\\d+)?(?:e[+-]?\\d+)?)\\s*;`, 'iu')
+      .exec(source)?.[1];
+    return value === undefined ? undefined : Number(value);
+  };
+  const pricing = readHostMemoryPricing({
+    dramUsdPerGbHour: readRate('DRAM_USD_PER_GB_HOUR'),
+    nvmeUsdPerGbHour: readRate('NVME_USD_PER_GB_HOUR'),
+    serverDramGbPerGpu: readRate('SERVER_DRAM_GB_PER_GPU'),
+    provisionedDramGbPerGpu: readLiteralDeclaration(source, 'PROVISIONED_HOST_DRAM_GB_PER_GPU')
+  });
+  if (!pricing) throw new Error('Upstream by-use host memory prices have an unsupported format.');
+  return pricing;
+}
+
+function readHostMemoryPricing(value: unknown): InferenceCurveHostMemoryPricing | null {
+  if (!isRecord(value) || !isRecord(value.provisionedDramGbPerGpu)) return null;
+  const { dramUsdPerGbHour, nvmeUsdPerGbHour, serverDramGbPerGpu } = value;
+  const provisioned = Object.entries(value.provisionedDramGbPerGpu);
+  if (!isPositive(dramUsdPerGbHour) || !isPositive(nvmeUsdPerGbHour) || !isPrice(serverDramGbPerGpu) ||
+    !provisioned.length ||
+    !provisioned.every(([hardware, dram]) => /^[a-z][a-z0-9]*$/u.test(hardware) && isPositive(dram))) {
+    return null;
+  }
+  return {
+    dramUsdPerGbHour,
+    nvmeUsdPerGbHour,
+    serverDramGbPerGpu,
+    provisionedDramGbPerGpu: Object.fromEntries(provisioned) as Record<string, number>
+  };
+}
+
+function compactSource(source: string): string {
+  return source.replace(/\/\*[\s\S]*?\*\//gu, '').replace(/\/\/[^\n]*/gu, '').replace(/\s+/gu, '');
+}
+
+function readLiteralDeclaration(source: string, name: string): Record<string, unknown> | null {
+  const declaration = new RegExp(`\\bconst\\s+${name}\\b[^=]*=\\s*`, 'u').exec(source);
+  if (!declaration) return null;
+  const value = parseLiteralObject(source.slice(declaration.index + declaration[0].length));
+  return isRecord(value) ? value : null;
 }
 
 function readPriceEntries(
@@ -99,9 +172,9 @@ function readPriceEntries(
   const costs: InferenceXTcoPriceSnapshot['costs'] = {};
   for (const [hardware, entry] of Object.entries(entries)) {
     if (!/^[a-z][a-z0-9]*$/u.test(hardware) || !isRecord(entry)) return null;
-    const hyperscaler = entry[owningKey];
-    const rental = entry[rentalKey];
-    // Zero denotes an unpublished price; the chart excludes it until priced.
+    // Null or zero denotes an unpublished price; the chart excludes it until priced.
+    const hyperscaler = entry[owningKey] ?? 0;
+    const rental = entry[rentalKey] ?? 0;
     if (!isPrice(hyperscaler) || !isPrice(rental)) return null;
     costs[hardware] = { hyperscaler, rental };
   }
@@ -112,6 +185,10 @@ function isPrice(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0;
 }
 
+function isPositive(value: unknown): value is number {
+  return isPrice(value) && value > 0;
+}
+
 function isRevision(value: unknown): value is string {
   return typeof value === 'string' && (value === 'HEAD' || /^[a-f0-9]{40}$/u.test(value));
 }
@@ -120,7 +197,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-// Read only literal objects, strings and numbers. Never evaluate remote code.
+// Read only literal objects, strings, numbers and null. Never evaluate remote code.
 function parseLiteralObject(source: string): unknown {
   let position = 0;
   const skip = () => {
@@ -144,6 +221,10 @@ function parseLiteralObject(source: string): unknown {
   const read = (): unknown => {
     skip();
     if (source[position] === '"' || source[position] === "'") return readString();
+    if (/^null\b/u.test(source.slice(position, position + 5))) {
+      position += 4;
+      return null;
+    }
     if (source[position] !== '{') {
       const number = /^-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/iu.exec(source.slice(position));
       if (!number) throw new Error('Unsupported expression in upstream price registry.');

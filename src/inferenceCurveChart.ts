@@ -30,6 +30,8 @@ export interface InferenceCurvePoint {
   disagg?: boolean;
   is_multinode?: boolean;
   kv_offload?: string;
+  kv_offload_dram_gb?: number;
+  kv_offload_nvme_gb?: number;
   spec_decoding?: string;
   spec_algorithm?: string;
   spec_draft_model?: string;
@@ -67,6 +69,8 @@ export interface InferenceCurveChartOptions {
   xMetric?: InferenceCurveXAxisMetric;
   yMetric?: InferenceCurveYAxisMetric;
   tcoHourlyCosts?: Record<string, number>;
+  /** Price owning TCO for the host memory each point used; null keeps the provisioned basis. */
+  tcoHostMemory?: InferenceCurveHostMemoryPricing | null;
   latencyPercentile?: InferenceCurveLatencyPercentile;
   metricDisplayOverrides?: InferenceCurveXAxisMetricDisplayOverrides;
   enforceEndToEndPareto?: boolean;
@@ -147,11 +151,27 @@ export type ParetoGoal = 'maximize' | 'minimize';
 
 export type InferenceCurveYAxisMetric = 'throughput' | 'totalTokensPerDollar';
 export type InferenceCurveTcoCostMode = 'hyperscaler' | 'rental' | 'custom';
+export type InferenceCurveTcoMemoryBasis = 'provisioned' | 'by-use';
 
-// Public InferenceX costs, retrieved 2026-09-20. USD per GPU-hour.
-// https://github.com/SemiAnalysisAI/InferenceX-app/blob/e41635bf390819d5af61ed4e8935f87b298e36d4/packages/constants/src/gpu-keys.ts
+export interface InferenceCurveHostMemoryPricing {
+  dramUsdPerGbHour: number;
+  nvmeUsdPerGbHour: number;
+  /** Host DRAM every point is charged for: server processes and weights staging. */
+  serverDramGbPerGpu: number;
+  /** Host DRAM per GPU included in each hardware's published owning TCO. */
+  provisionedDramGbPerGpu: Record<string, number>;
+}
+
+export interface InferenceCurveHostMemoryUse {
+  dramGbPerGpu: number;
+  nvmeGbPerGpu: number;
+}
+
+// Public InferenceX costs, retrieved 2026-12-14. USD per GPU-hour; 0 is unpublished.
+// https://github.com/SemiAnalysisAI/InferenceX-app/blob/8c2e2f20bd8ed82b034be5c145e771870643cb48/packages/constants/src/gpu-keys.ts
 export const INFERENCE_CURVE_TCO_COSTS: Record<string, { hyperscaler: number; rental: number }> = {
   h100: { hyperscaler: 1.17, rental: 2 },
+  a100: { hyperscaler: 0.78, rental: 0 },
   h200: { hyperscaler: 1.22, rental: 2.9 },
   b200: { hyperscaler: 1.73, rental: 3.7 },
   b300: { hyperscaler: 2.26, rental: 4.25 },
@@ -163,9 +183,29 @@ export const INFERENCE_CURVE_TCO_COSTS: Record<string, { hyperscaler: number; re
   rtx6000pro: { hyperscaler: 0.68, rental: 0.52 },
   vr200: { hyperscaler: 3.61, rental: 8.5 },
   jalapeno: { hyperscaler: 1.27, rental: 1.27 },
-  // Match getGpuSpecs' default internal owning basis (external buyers: $1.21).
-  // https://github.com/SemiAnalysisAI/InferenceX-app/blob/e41635bf390819d5af61ed4e8935f87b298e36d4/packages/app/src/lib/constants.ts
-  tpuv7: { hyperscaler: 1.03, rental: 2 }
+  // Match getGpuSpecs' default internal owning basis (external buyers: $1.21 and $1.05).
+  // https://github.com/SemiAnalysisAI/InferenceX-app/blob/8c2e2f20bd8ed82b034be5c145e771870643cb48/packages/app/src/lib/catalog/constants.ts
+  tpuv7: { hyperscaler: 1.03, rental: 2 },
+  trn3: { hyperscaler: 0.83, rental: 1.05 }
+};
+
+// Public InferenceX by-use host memory pricing, retrieved 2026-12-14: hyperscaler capital
+// cost per GB-hour and the host DRAM each server BoM provisions per GPU.
+// https://github.com/SemiAnalysisAI/InferenceX-app/blob/8c2e2f20bd8ed82b034be5c145e771870643cb48/packages/app/src/lib/benchmarks/memory-basis.ts
+export const INFERENCE_CURVE_HOST_MEMORY_PRICING: InferenceCurveHostMemoryPricing = {
+  dramUsdPerGbHour: 0.000507,
+  nvmeUsdPerGbHour: 0.0000107,
+  serverDramGbPerGpu: 16,
+  provisionedDramGbPerGpu: {
+    h100: 256,
+    h200: 256,
+    mi300x: 256,
+    b200: 384,
+    b300: 384,
+    mi325x: 384,
+    mi355x: 384,
+    vr200: 416
+  }
 };
 
 export function getInferenceCurveTcoHardware(line: InferenceCurveSeries): string {
@@ -177,15 +217,71 @@ export function getInferenceCurveTcoHardware(line: InferenceCurveSeries): string
   return matches.length === 1 ? matches[0]! : `line:${line.id}`;
 }
 
+// Offload tiers named by a point's KV Offload text: empty when off, null when unknown.
+function getKvOffloadTiers(value: unknown): Set<string> | null {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  // The backend after "via" is not a tier, even when its name mentions one.
+  const tokens = value.trim().toLowerCase().split(/\s+via\s+/u)[0]!.split(/[^a-z0-9]+/u);
+  if (tokens.some((token) => ['off', 'none', 'false', 'disabled'].includes(token))) return new Set();
+  const tiers = new Set(tokens.filter((token) => token === 'dram' || token === 'nvme'));
+  return tiers.size ? tiers : null;
+}
+
+/**
+ * Host memory a point used per GPU, or null when its offload pools are unknown.
+ * A tier the point offloads to must declare its pool; an NVMe-only point may also
+ * declare the DRAM staging buffer in front of it.
+ */
+export function getInferenceCurvePointHostMemoryUse(
+  point: InferenceCurvePoint,
+  pricing: InferenceCurveHostMemoryPricing
+): InferenceCurveHostMemoryUse | null {
+  const gpus = getInferenceCurvePointGpuCount(point) ?? 0;
+  const tiers = getKvOffloadTiers(point.kv_offload);
+  if (!(gpus > 0) || !tiers) return null;
+  const dramPool = readFiniteNumber(point.kv_offload_dram_gb) ?? (tiers.has('dram') ? undefined : 0);
+  const nvmePool = tiers.has('nvme') ? readFiniteNumber(point.kv_offload_nvme_gb) : 0;
+  if (dramPool === undefined || nvmePool === undefined || dramPool < 0 || nvmePool < 0) return null;
+  return {
+    dramGbPerGpu: pricing.serverDramGbPerGpu + dramPool / gpus,
+    nvmeGbPerGpu: nvmePool / gpus
+  };
+}
+
+/**
+ * $/GPU-hour used to price a point, or NaN when it cannot be priced. With host memory
+ * pricing, the owning cost credits back the provisioned host DRAM the point did not use
+ * and adds its NVMe. Unknown pools or hardware never fall back to the provisioned price,
+ * so one curve never mixes the two bases.
+ */
+export function getInferenceCurvePointHourlyCost(
+  point: InferenceCurvePoint,
+  line: InferenceCurveSeries,
+  hourlyCosts: Record<string, number> = {},
+  hostMemory?: InferenceCurveHostMemoryPricing | null
+): number {
+  const hardware = getInferenceCurveTcoHardware(line);
+  const cost = hourlyCosts[hardware];
+  if (typeof cost !== 'number' || !Number.isFinite(cost) || cost <= 0) return Number.NaN;
+  if (!hostMemory) return cost;
+  const use = getInferenceCurvePointHostMemoryUse(point, hostMemory);
+  if (!use || !Object.hasOwn(hostMemory.provisionedDramGbPerGpu, hardware)) return Number.NaN;
+  const byUse = cost +
+    (use.dramGbPerGpu - hostMemory.provisionedDramGbPerGpu[hardware]!) * hostMemory.dramUsdPerGbHour +
+    use.nvmeGbPerGpu * hostMemory.nvmeUsdPerGbHour;
+  return byUse > 0 ? byUse : Number.NaN;
+}
+
 export function getInferenceCurvePointYValue(
   point: InferenceCurvePoint,
   line: InferenceCurveSeries,
   metric: InferenceCurveYAxisMetric = 'throughput',
-  hourlyCosts: Record<string, number> = {}
+  hourlyCosts: Record<string, number> = {},
+  hostMemory?: InferenceCurveHostMemoryPricing | null
 ): number {
   if (metric === 'throughput') return point.throughput;
-  const cost = hourlyCosts[getInferenceCurveTcoHardware(line)];
-  if (!Number.isFinite(cost) || cost <= 0 || !Number.isFinite(point.throughput) || point.throughput < 0) {
+  const cost = getInferenceCurvePointHourlyCost(point, line, hourlyCosts, hostMemory);
+  if (!Number.isFinite(cost) || !Number.isFinite(point.throughput) || point.throughput < 0) {
     return Number.NaN;
   }
   // Throughput already includes input + output tokens and is normalized per GPU.
@@ -225,6 +321,7 @@ export type InferenceCurveXAxisMetricDisplayOverrides = Partial<
 
 interface ChartPoint extends InferenceCurvePoint {
   strategyLabel?: string;
+  tcoHostMemoryUse?: InferenceCurveHostMemoryUse;
   seriesId: string;
   seriesName: string;
   seriesTitle?: string;
@@ -454,6 +551,7 @@ const defaultOptions: ResolvedChartOptions = {
   xMetric: 'interactivity',
   yMetric: 'throughput',
   tcoHourlyCosts: {},
+  tcoHostMemory: null,
   latencyPercentile: 'p90',
   enforceEndToEndPareto: false,
   showNonOptimalPoints: false,
@@ -634,7 +732,8 @@ export function prepareInferenceCurveSeries(
   yGoal: ParetoGoal = 'maximize',
   latencyPercentile: InferenceCurveLatencyPercentile = 'p90',
   yMetric: InferenceCurveYAxisMetric = 'throughput',
-  tcoHourlyCosts: Record<string, number> = {}
+  tcoHourlyCosts: Record<string, number> = {},
+  tcoHostMemory?: InferenceCurveHostMemoryPricing | null
 ): PreparedSeries[] {
   const colors = resolveInferenceCurveColors(series, highContrast, theme, colorSeries);
   return series.map((line, seriesIndex) => {
@@ -645,7 +744,7 @@ export function prepareInferenceCurveSeries(
     line.points.forEach((point, pointIndex) => {
       if (point.hidden === true) return;
       const x = getPointXValue(point, xMetric, latencyPercentile);
-      const y = getInferenceCurvePointYValue(point, line, yMetric, tcoHourlyCosts);
+      const y = getInferenceCurvePointYValue(point, line, yMetric, tcoHourlyCosts, tcoHostMemory);
       if (!Number.isFinite(x) || !Number.isFinite(y)) return;
       points.push({
         ...point,
@@ -653,7 +752,10 @@ export function prepareInferenceCurveSeries(
         seriesId: line.id,
         seriesName: line.name,
         seriesTitle: line.title,
-        tcoHourlyCost: tcoHourlyCosts[getInferenceCurveTcoHardware(line)],
+        tcoHourlyCost: getInferenceCurvePointHourlyCost(point, line, tcoHourlyCosts, tcoHostMemory),
+        tcoHostMemoryUse: tcoHostMemory
+          ? getInferenceCurvePointHostMemoryUse(point, tcoHostMemory) ?? undefined
+          : undefined,
         pointIndex,
         color,
         precision: String(point.precision ?? 'default'),
@@ -1020,7 +1122,8 @@ export function renderInferenceCurveChart(
     userOptions.yGoal,
     options.latencyPercentile,
     options.yMetric,
-    options.tcoHourlyCosts
+    options.tcoHourlyCosts,
+    options.tcoHostMemory
   );
   const visibleSeries = sortPreparedSeriesForRender(
     prepared.map((series) => ({
@@ -2719,9 +2822,16 @@ function formatTooltip(
     `Precision: ${escapeHtml(formatPrecision(point.precision))}`
   ];
   if (options.yMetric === 'totalTokensPerDollar') {
+    const memoryUse = point.tcoHostMemoryUse;
     fields.splice(2, 0,
       `Total Tokens per Dollar: ${formatTooltipMetric(point.y)} tok/$`,
-      `GPU Hourly Cost: $${formatTooltipMetric(Number(point.tcoHourlyCost))}/GPU-hour`
+      // By-use credits are fractions of a cent, so show them at full precision.
+      `GPU Hourly Cost: $${memoryUse
+        ? `${Number(point.tcoHourlyCost).toFixed(4)}/GPU-hour (host memory by use)`
+        : `${formatTooltipMetric(Number(point.tcoHourlyCost))}/GPU-hour`}`,
+      ...(memoryUse
+        ? [`Host Memory Used: ${formatTooltipMetric(memoryUse.dramGbPerGpu)} GB DRAM + ${formatTooltipMetric(memoryUse.nvmeGbPerGpu)} GB NVMe per GPU`]
+        : [])
     );
   }
   X_AXIS_METRIC_ORDER.forEach((candidate) => {

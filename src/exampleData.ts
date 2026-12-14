@@ -1,8 +1,9 @@
 import type { InferenceCurveSeries } from './inferenceCurveChart';
 
-// Generated from the public InferenceX benchmark and derived Agentic metrics APIs on 2026-10-26 (Asia/Shanghai).
+// Generated from the public InferenceX benchmark and derived Agentic metrics APIs on 2026-12-14 (Asia/Shanghai).
 // DeepSeek-V4-Pro / Agentic Traces / FP4: MI355X / MoRI SGLang and B200 / Dynamo SGLang.
-// Both curves use the 2026-10-21 snapshot selected by the live sync client.
+// MI355X uses the 2026-10-28 snapshot and B200 the 2026-09-22 snapshot selected by the live sync client.
+// Points carry their declared KV offload DRAM pools so owning TCO can be priced by host memory use.
 export const exampleSeries: InferenceCurveSeries[] = [
   {
     id: 'deepseek-v4-pro-agentic-traces-fp4-mi355x-mori-sglang',
@@ -14,38 +15,40 @@ export const exampleSeries: InferenceCurveSeries[] = [
     title: 'DeepSeek-V4-Pro Agentic Traces FP4 MI355X (MoRI SGLang)',
     points: [
       {
-        throughput: 83684.23504,
+        throughput: 79805.85732,
         precision: 'fp4',
         strategy: 'TP8/EP1',
         tp: 16,
         disagg: true,
         spec_decoding: 'draft_model',
+        spec_algorithm: 'dspark',
+        spec_draft_model: 'native',
         concurrency: 512,
-        label: 'date 2026-10-21; run_url https://github.com/SemiAnalysisAI/InferenceX/actions/runs/39588593657/attempts/1; KV offload DRAM via UMBP LINKER',
-        interactivity: 51.78663904712584,
+        label: 'date 2026-10-28; run_url https://github.com/SemiAnalysisAI/InferenceX/actions/runs/40473082761/attempts/4; KV offload DRAM via UMBP LINKER',
+        interactivity: 60.6060606060606,
         interactivityPercentiles: {
-          p50: 61.919504643962846,
-          p75: 55.12679162072767,
-          p90: 51.78663904712584,
-          p95: 50.607287449392715
+          p50: 75.01875468867217,
+          p75: 65.31678641410842,
+          p90: 60.6060606060606,
+          p95: 57.80346820809249
         },
-        ttft: 56.33497,
+        ttft: 69.36112,
         ttftPercentiles: {
-          p50: 13.859,
-          p75: 29.70088,
-          p90: 56.33497,
-          p95: 81.10357
+          p50: 20.15788,
+          p75: 42.1357,
+          p90: 69.36112,
+          p95: 92.57594
         },
-        endToEnd: 91.34777,
+        endToEnd: 96.13859,
         endToEndPercentiles: {
-          p50: 27.55531,
-          p75: 50.34274,
-          p90: 91.34777,
-          p95: 123.99945
+          p50: 33.2067,
+          p75: 60.44768,
+          p90: 96.13859,
+          p95: 126.75931
         },
         e2eNormalizedInteractivityPercentiles: {
-          p75: 9.60868976950387,
-          p90: 4.008385698039321
+          p75: 7.406925404992622,
+          p90: 3.147093603444927
         },
         prefill_tp: 8,
         prefill_ep: 8,
@@ -59,47 +62,50 @@ export const exampleSeries: InferenceCurveSeries[] = [
         decode_dp_attention: true,
         dp_attention: true,
         kv_offload: 'KV offload DRAM via UMBP LINKER',
-        server_gpu_cache_hit_rate: 0.9324369430343117,
-        server_external_cache_hit_rate: 0.00914,
-        server_cpu_cache_hit_rate: 0.00895653473222096,
-        theoretical_cache_hit_rate: 0.96577,
+        kv_offload_dram_gb: 1500,
+        server_gpu_cache_hit_rate: 0.9466747572488651,
+        server_external_cache_hit_rate: 0.00997,
+        server_cpu_cache_hit_rate: 0.009974676365943782,
+        theoretical_cache_hit_rate: 0.96678,
         prefill_num_workers: 1,
         decode_num_workers: 1,
         is_multinode: true
       },
       {
-        throughput: 77546.66844,
+        throughput: 75897.17276,
         precision: 'fp4',
         strategy: 'TP8/EP1',
         tp: 16,
         disagg: true,
         spec_decoding: 'draft_model',
+        spec_algorithm: 'dspark',
+        spec_draft_model: 'native',
         concurrency: 384,
-        label: 'date 2026-10-21; run_url https://github.com/SemiAnalysisAI/InferenceX/actions/runs/39588593657/attempts/1; KV offload DRAM via UMBP LINKER',
-        interactivity: 58.892815076560666,
+        label: 'date 2026-10-28; run_url https://github.com/SemiAnalysisAI/InferenceX/actions/runs/40473082761/attempts/4; KV offload DRAM via UMBP LINKER',
+        interactivity: 65.27415143603133,
         interactivityPercentiles: {
-          p50: 69.44444444444444,
-          p75: 62.38303181534623,
-          p90: 58.892815076560666,
-          p95: 57.37234652897303
+          p50: 80.38585209003216,
+          p75: 70.12622720897616,
+          p90: 65.27415143603133,
+          p95: 63.37135614702155
         },
-        ttft: 30.64768,
+        ttft: 37.67702,
         ttftPercentiles: {
-          p50: 8.21491,
-          p75: 17.24203,
-          p90: 30.64768,
-          p95: 42.85929
+          p50: 10.48937,
+          p75: 20.57484,
+          p90: 37.67702,
+          p95: 53.24972
         },
-        endToEnd: 62.25521,
+        endToEnd: 66.19964,
         endToEndPercentiles: {
-          p50: 19.08176,
-          p75: 35.10955,
-          p90: 62.25521,
-          p95: 88.65847
+          p50: 20.36456,
+          p75: 37.73164,
+          p90: 66.19964,
+          p95: 91.72929
         },
         e2eNormalizedInteractivityPercentiles: {
-          p75: 15.478894427074666,
-          p90: 7.005425323635716
+          p75: 13.488918902848946,
+          p90: 5.926143891139429
         },
         prefill_tp: 8,
         prefill_ep: 8,
@@ -113,47 +119,50 @@ export const exampleSeries: InferenceCurveSeries[] = [
         decode_dp_attention: true,
         dp_attention: true,
         kv_offload: 'KV offload DRAM via UMBP LINKER',
-        server_gpu_cache_hit_rate: 0.9401787276562512,
-        server_external_cache_hit_rate: 0.0062,
-        server_cpu_cache_hit_rate: 0.006461054351445491,
-        theoretical_cache_hit_rate: 0.96663,
+        kv_offload_dram_gb: 1500,
+        server_gpu_cache_hit_rate: 0.9553368022864558,
+        server_external_cache_hit_rate: 0.00623,
+        server_cpu_cache_hit_rate: 0.006231996326486092,
+        theoretical_cache_hit_rate: 0.96701,
         prefill_num_workers: 1,
         decode_num_workers: 1,
         is_multinode: true
       },
       {
-        throughput: 64871.43419,
+        throughput: 64946.32951,
         precision: 'fp4',
         strategy: 'TP8/EP1',
         tp: 16,
         disagg: true,
         spec_decoding: 'draft_model',
+        spec_algorithm: 'dspark',
+        spec_draft_model: 'native',
         concurrency: 256,
-        label: 'date 2026-10-21; run_url https://github.com/SemiAnalysisAI/InferenceX/actions/runs/39588593657/attempts/1; KV offload DRAM via UMBP LINKER',
-        interactivity: 70.62146892655367,
+        label: 'date 2026-10-28; run_url https://github.com/SemiAnalysisAI/InferenceX/actions/runs/40473082761/attempts/4; KV offload DRAM via UMBP LINKER',
+        interactivity: 76.45259938837921,
         interactivityPercentiles: {
-          p50: 84.53085376162299,
-          p75: 74.73841554559044,
-          p90: 70.62146892655367,
-          p95: 69.15629322268326
+          p50: 92.85051067780873,
+          p75: 80.84074373484235,
+          p90: 76.45259938837921,
+          p95: 74.96251874062969
         },
-        ttft: 14.83275,
+        ttft: 17.2044,
         ttftPercentiles: {
-          p50: 4.49067,
-          p75: 7.33729,
-          p90: 14.83275,
-          p95: 21.06639
+          p50: 4.91694,
+          p75: 8.55947,
+          p90: 17.2044,
+          p95: 24.9253
         },
-        endToEnd: 42.86789,
+        endToEnd: 43.65082,
         endToEndPercentiles: {
-          p50: 11.74893,
-          p75: 22.21505,
-          p90: 42.86789,
-          p95: 64.82099
+          p50: 12.00306,
+          p75: 22.70067,
+          p90: 43.65082,
+          p95: 64.41802
         },
         e2eNormalizedInteractivityPercentiles: {
-          p75: 25.46770474610618,
-          p90: 14.150107419471812
+          p75: 24.453504202992942,
+          p90: 12.433022999424239
         },
         prefill_tp: 8,
         prefill_ep: 8,
@@ -167,47 +176,50 @@ export const exampleSeries: InferenceCurveSeries[] = [
         decode_dp_attention: true,
         dp_attention: true,
         kv_offload: 'KV offload DRAM via UMBP LINKER',
-        server_gpu_cache_hit_rate: 0.9461555955101013,
-        server_external_cache_hit_rate: 0.00521,
-        server_cpu_cache_hit_rate: 0.005632596882997708,
-        theoretical_cache_hit_rate: 0.96964,
+        kv_offload_dram_gb: 1500,
+        server_gpu_cache_hit_rate: 0.9596943836672776,
+        server_external_cache_hit_rate: 0.00574,
+        server_cpu_cache_hit_rate: 0.005742782705380969,
+        theoretical_cache_hit_rate: 0.96971,
         prefill_num_workers: 1,
         decode_num_workers: 1,
         is_multinode: true
       },
       {
-        throughput: 52085.26629,
+        throughput: 52128.1971,
         precision: 'fp4',
         strategy: 'TP8/EP1',
         tp: 16,
         disagg: true,
         spec_decoding: 'draft_model',
+        spec_algorithm: 'dspark',
+        spec_draft_model: 'native',
         concurrency: 192,
-        label: 'date 2026-10-21; run_url https://github.com/SemiAnalysisAI/InferenceX/actions/runs/39588593657/attempts/1; KV offload DRAM via UMBP LINKER',
-        interactivity: 80.25682182985554,
+        label: 'date 2026-10-28; run_url https://github.com/SemiAnalysisAI/InferenceX/actions/runs/40473082761/attempts/4; KV offload DRAM via UMBP LINKER',
+        interactivity: 85.1063829787234,
         interactivityPercentiles: {
-          p50: 94.6969696969697,
-          p75: 84.31703204047217,
-          p90: 80.25682182985554,
-          p95: 78.36990595611285
+          p50: 102.7749229188078,
+          p75: 89.76660682226212,
+          p90: 85.1063829787234,
+          p95: 83.26394671107411
         },
-        ttft: 10.48633,
+        ttft: 12.29982,
         ttftPercentiles: {
-          p50: 3.92407,
-          p75: 5.50451,
-          p90: 10.48633,
-          p95: 15.60484
+          p50: 4.21099,
+          p75: 6.33964,
+          p90: 12.29982,
+          p95: 18.71115
         },
-        endToEnd: 37.80455,
+        endToEnd: 37.66185,
         endToEndPercentiles: {
-          p50: 9.86806,
-          p75: 18.8347,
-          p90: 37.80455,
-          p95: 59.08538
+          p50: 10.07965,
+          p75: 19.20164,
+          p90: 37.66185,
+          p95: 58.0259
         },
         e2eNormalizedInteractivityPercentiles: {
-          p75: 31.174473999708404,
-          p90: 19.114748899747344
+          p75: 29.951490813657756,
+          p90: 16.70434005039099
         },
         prefill_tp: 8,
         prefill_ep: 8,
@@ -221,47 +233,50 @@ export const exampleSeries: InferenceCurveSeries[] = [
         decode_dp_attention: true,
         dp_attention: true,
         kv_offload: 'KV offload DRAM via UMBP LINKER',
-        server_gpu_cache_hit_rate: 0.946642035573578,
-        server_external_cache_hit_rate: 0.00498,
-        server_cpu_cache_hit_rate: 0.005291792038796316,
-        theoretical_cache_hit_rate: 0.96938,
+        kv_offload_dram_gb: 1500,
+        server_gpu_cache_hit_rate: 0.9595495232057638,
+        server_external_cache_hit_rate: 0.00535,
+        server_cpu_cache_hit_rate: 0.005346683497577217,
+        theoretical_cache_hit_rate: 0.96955,
         prefill_num_workers: 1,
         decode_num_workers: 1,
         is_multinode: true
       },
       {
-        throughput: 22620.31493,
+        throughput: 23174.38744,
         precision: 'fp4',
         strategy: 'TP8/EP1',
         tp: 12,
         disagg: true,
         spec_decoding: 'draft_model',
+        spec_algorithm: 'dspark',
+        spec_draft_model: 'native',
         concurrency: 48,
-        label: 'date 2026-10-21; run_url https://github.com/SemiAnalysisAI/InferenceX/actions/runs/39588593657/attempts/1; KV offload DRAM via UMBP LINKER',
-        interactivity: 114.5475372279496,
+        label: 'date 2026-10-28; run_url https://github.com/SemiAnalysisAI/InferenceX/actions/runs/40473082761/attempts/4; KV offload DRAM via UMBP LINKER',
+        interactivity: 123.15270935960591,
         interactivityPercentiles: {
-          p50: 135.13513513513513,
-          p75: 122.85012285012286,
-          p90: 114.5475372279496,
-          p95: 109.64912280701755
+          p50: 143.88489208633095,
+          p75: 131.06159895150722,
+          p90: 123.15270935960591,
+          p95: 118.48341232227489
         },
-        ttft: 5.52428,
+        ttft: 6.31512,
         ttftPercentiles: {
-          p50: 1.30973,
-          p75: 2.62989,
-          p90: 5.52428,
-          p95: 8.3898
+          p50: 1.3027,
+          p75: 2.88026,
+          p90: 6.31512,
+          p95: 10.33775
         },
-        endToEnd: 23.0218,
+        endToEnd: 22.0288,
         endToEndPercentiles: {
-          p50: 5.4824,
-          p75: 11.10813,
-          p90: 23.0218,
-          p95: 34.03053
+          p50: 5.39752,
+          p75: 10.98987,
+          p90: 22.0288,
+          p95: 32.79871
         },
         e2eNormalizedInteractivityPercentiles: {
-          p75: 64.79321491265952,
-          p90: 35.70962456661281
+          p75: 65.54626768632565,
+          p90: 33.941511613285904
         },
         prefill_tp: 4,
         prefill_ep: 1,
@@ -275,47 +290,50 @@ export const exampleSeries: InferenceCurveSeries[] = [
         decode_dp_attention: false,
         dp_attention: false,
         kv_offload: 'KV offload DRAM via UMBP LINKER',
-        server_gpu_cache_hit_rate: 0.30822418689305436,
-        server_external_cache_hit_rate: 0.63145,
-        server_cpu_cache_hit_rate: 0.6516305343223924,
-        theoretical_cache_hit_rate: 0.97514,
+        kv_offload_dram_gb: 1500,
+        server_gpu_cache_hit_rate: 0.406257364263084,
+        server_external_cache_hit_rate: 0.5665,
+        server_cpu_cache_hit_rate: 0.5665011751217053,
+        theoretical_cache_hit_rate: 0.97529,
         prefill_num_workers: 1,
         decode_num_workers: 1,
         is_multinode: true
       },
       {
-        throughput: 16967.12396,
+        throughput: 18057.02544,
         precision: 'fp4',
         strategy: 'TP8/EP1',
         tp: 12,
         disagg: true,
         spec_decoding: 'draft_model',
+        spec_algorithm: 'dspark',
+        spec_draft_model: 'native',
         concurrency: 32,
-        label: 'date 2026-10-21; run_url https://github.com/SemiAnalysisAI/InferenceX/actions/runs/39588593657/attempts/1; KV offload DRAM via UMBP LINKER',
-        interactivity: 144.0922190201729,
+        label: 'date 2026-10-28; run_url https://github.com/SemiAnalysisAI/InferenceX/actions/runs/40473082761/attempts/4; KV offload DRAM via UMBP LINKER',
+        interactivity: 153.1393568147014,
         interactivityPercentiles: {
-          p50: 180.50541516245488,
-          p75: 161.55088852988692,
-          p90: 144.0922190201729,
-          p95: 132.1003963011889
+          p50: 183.4862385321101,
+          p75: 167.22408026755852,
+          p90: 153.1393568147014,
+          p95: 145.13788098693757
         },
-        ttft: 5.07656,
+        ttft: 4.3937,
         ttftPercentiles: {
-          p50: 1.64151,
-          p75: 3.2381,
-          p90: 5.07656,
-          p95: 7.37483
+          p50: 0.88481,
+          p75: 2.01086,
+          p90: 4.3937,
+          p95: 7.40986
         },
-        endToEnd: 18.76277,
+        endToEnd: 17.64033,
         endToEndPercentiles: {
-          p50: 4.86208,
-          p75: 9.54044,
-          p90: 18.76277,
-          p95: 28.17393
+          p50: 4.03691,
+          p75: 8.3124,
+          p90: 17.64033,
+          p95: 26.51947
         },
         e2eNormalizedInteractivityPercentiles: {
-          p75: 63.774095145748866,
-          p90: 34.17685584135359
+          p75: 81.64666166588424,
+          p90: 42.531693769076874
         },
         prefill_tp: 4,
         prefill_ep: 1,
@@ -329,47 +347,50 @@ export const exampleSeries: InferenceCurveSeries[] = [
         decode_dp_attention: false,
         dp_attention: false,
         kv_offload: 'KV offload DRAM via UMBP LINKER',
-        server_gpu_cache_hit_rate: 0.36684496242373515,
-        server_external_cache_hit_rate: 0.57677,
-        server_cpu_cache_hit_rate: 0.5973320569413685,
-        theoretical_cache_hit_rate: 0.97886,
+        kv_offload_dram_gb: 1500,
+        server_gpu_cache_hit_rate: 0.593489306781818,
+        server_external_cache_hit_rate: 0.38195,
+        server_cpu_cache_hit_rate: 0.381948850661364,
+        theoretical_cache_hit_rate: 0.97951,
         prefill_num_workers: 1,
         decode_num_workers: 1,
         is_multinode: true
       },
       {
-        throughput: 8772.89118,
+        throughput: 8982.14183,
         precision: 'fp4',
         strategy: 'TP8/EP1',
         tp: 12,
         disagg: true,
         spec_decoding: 'draft_model',
+        spec_algorithm: 'dspark',
+        spec_draft_model: 'native',
         concurrency: 16,
-        label: 'date 2026-10-21; run_url https://github.com/SemiAnalysisAI/InferenceX/actions/runs/39588593657/attempts/1; KV offload DRAM via UMBP LINKER',
-        interactivity: 175.43859649122805,
+        label: 'date 2026-10-28; run_url https://github.com/SemiAnalysisAI/InferenceX/actions/runs/40473082761/attempts/4; KV offload DRAM via UMBP LINKER',
+        interactivity: 183.8235294117647,
         interactivityPercentiles: {
-          p50: 211.41649048625794,
-          p75: 191.20458891013382,
-          p90: 175.43859649122805,
-          p95: 166.66666666666666
+          p50: 219.2982456140351,
+          p75: 198.01980198019803,
+          p90: 183.8235294117647,
+          p95: 175.13134851138355
         },
-        ttft: 2.37294,
+        ttft: 2.21179,
         ttftPercentiles: {
-          p50: 0.75816,
-          p75: 1.40016,
-          p90: 2.37294,
-          p95: 3.39358
+          p50: 0.48457,
+          p75: 1.17942,
+          p90: 2.21179,
+          p95: 3.3273
         },
-        endToEnd: 13.32456,
+        endToEnd: 12.57346,
         endToEndPercentiles: {
-          p50: 2.90646,
-          p75: 5.78501,
-          p90: 13.32456,
-          p95: 21.20387
+          p50: 2.63872,
+          p75: 5.30358,
+          p90: 12.57346,
+          p95: 20.2896
         },
         e2eNormalizedInteractivityPercentiles: {
-          p75: 99.15330122619109,
-          p90: 61.701271048525484
+          p75: 115.19076090733441,
+          p90: 69.27016416831802
         },
         prefill_tp: 4,
         prefill_ep: 1,
@@ -383,47 +404,50 @@ export const exampleSeries: InferenceCurveSeries[] = [
         decode_dp_attention: false,
         dp_attention: false,
         kv_offload: 'KV offload DRAM via UMBP LINKER',
-        server_gpu_cache_hit_rate: 0.8596485310938641,
-        server_external_cache_hit_rate: 0.06488,
-        server_cpu_cache_hit_rate: 0.10079491919020074,
-        theoretical_cache_hit_rate: 0.97597,
+        kv_offload_dram_gb: 1500,
+        server_gpu_cache_hit_rate: 0.9191836388409411,
+        server_external_cache_hit_rate: 0.05427,
+        server_cpu_cache_hit_rate: 0.05427487976048789,
+        theoretical_cache_hit_rate: 0.97642,
         prefill_num_workers: 1,
         decode_num_workers: 1,
         is_multinode: true
       },
       {
-        throughput: 2045.81198,
+        throughput: 2133.3944,
         precision: 'fp4',
         strategy: 'TP4/EP1',
         tp: 8,
         disagg: true,
         spec_decoding: 'draft_model',
+        spec_algorithm: 'dspark',
+        spec_draft_model: 'native',
         concurrency: 1,
-        label: 'date 2026-10-21; run_url https://github.com/SemiAnalysisAI/InferenceX/actions/runs/39588593657/attempts/1; KV offload DRAM via UMBP LINKER',
-        interactivity: 220.7505518763797,
+        label: 'date 2026-10-28; run_url https://github.com/SemiAnalysisAI/InferenceX/actions/runs/40473082761/attempts/4; KV offload DRAM via UMBP LINKER',
+        interactivity: 230.9468822170901,
         interactivityPercentiles: {
-          p50: 238.6634844868735,
-          p75: 235.2941176470588,
-          p90: 220.7505518763797,
-          p95: 214.59227467811158
+          p50: 248.1389578163772,
+          p75: 245.09803921568627,
+          p90: 230.9468822170901,
+          p95: 223.21428571428572
         },
-        ttft: 2.31443,
+        ttft: 2.25079,
         ttftPercentiles: {
-          p50: 1.1536,
-          p75: 1.53107,
-          p90: 2.31443,
-          p95: 2.76916
+          p50: 0.87798,
+          p75: 1.37368,
+          p90: 2.25079,
+          p95: 2.86397
         },
-        endToEnd: 21.77204,
+        endToEnd: 21.06772,
         endToEndPercentiles: {
-          p50: 4.53037,
-          p75: 12.42968,
-          p90: 21.77204,
-          p95: 29.82404
+          p50: 4.34042,
+          p75: 11.71682,
+          p90: 21.06772,
+          p95: 28.35624
         },
         e2eNormalizedInteractivityPercentiles: {
-          p75: 121.96284765753882,
-          p90: 63.0320185402806
+          p75: 133.7017018663259,
+          p90: 63.41766227784434
         },
         prefill_tp: 4,
         prefill_ep: 1,
@@ -437,10 +461,11 @@ export const exampleSeries: InferenceCurveSeries[] = [
         decode_dp_attention: false,
         dp_attention: false,
         kv_offload: 'KV offload DRAM via UMBP LINKER',
-        server_gpu_cache_hit_rate: 0.9652241475046569,
+        kv_offload_dram_gb: 1500,
+        server_gpu_cache_hit_rate: 0.9763187591907169,
         server_external_cache_hit_rate: 0.00008,
-        server_cpu_cache_hit_rate: 0.00007441560546651572,
-        theoretical_cache_hit_rate: 0.97753,
+        server_cpu_cache_hit_rate: 0.00007577107801180046,
+        theoretical_cache_hit_rate: 0.97811,
         prefill_num_workers: 1,
         decode_num_workers: 1,
         is_multinode: true
@@ -457,38 +482,211 @@ export const exampleSeries: InferenceCurveSeries[] = [
     title: 'DeepSeek-V4-Pro Agentic Traces FP4 B200 (Dynamo SGLang)',
     points: [
       {
-        throughput: 6783.22742,
+        throughput: 47447.77174,
+        precision: 'fp4',
+        strategy: 'TP8/EP8',
+        tp: 24,
+        disagg: true,
+        spec_decoding: 'mtp',
+        spec_algorithm: 'dspark',
+        spec_draft_model: 'native',
+        concurrency: 256,
+        label: 'date 2026-09-22; run_url https://github.com/SemiAnalysisAI/InferenceX/actions/runs/35345548475/attempts/1; KV offload DRAM via HICACHE',
+        interactivity: 78.36990595611285,
+        interactivityPercentiles: {
+          p50: 90.41591320072332,
+          p75: 84.81764206955046,
+          p90: 78.36990595611285,
+          p95: 72.93946024799416
+        },
+        ttft: 12.41222,
+        ttftPercentiles: {
+          p50: 3.68399,
+          p75: 5.88503,
+          p90: 12.41222,
+          p95: 18.2546
+        },
+        endToEnd: 36.34685,
+        endToEndPercentiles: {
+          p50: 9.94872,
+          p75: 18.41056,
+          p90: 36.34685,
+          p95: 54.38037
+        },
+        e2eNormalizedInteractivityPercentiles: {
+          p75: 28.755948029526095,
+          p90: 15.452265688719374
+        },
+        prefill_tp: 8,
+        prefill_ep: 8,
+        prefill_dcp_size: 1,
+        decode_tp: 8,
+        decode_ep: 8,
+        decode_dcp_size: 1,
+        num_prefill_gpu: 16,
+        num_decode_gpu: 8,
+        prefill_dp_attention: true,
+        decode_dp_attention: true,
+        dp_attention: true,
+        kv_offload: 'KV offload DRAM via HICACHE',
+        kv_offload_dram_gb: 1180,
+        server_gpu_cache_hit_rate: 0.47135027302764776,
+        server_external_cache_hit_rate: 0.43515,
+        server_cpu_cache_hit_rate: 0.4351541395381489,
+        theoretical_cache_hit_rate: 0.97003,
+        prefill_num_workers: 2,
+        decode_num_workers: 1,
+        is_multinode: true
+      },
+      {
+        throughput: 38023.25713,
+        precision: 'fp4',
+        strategy: 'TP8/EP8',
+        tp: 16,
+        disagg: true,
+        spec_decoding: 'mtp',
+        spec_algorithm: 'dspark',
+        spec_draft_model: 'native',
+        concurrency: 128,
+        label: 'date 2026-09-22; run_url https://github.com/SemiAnalysisAI/InferenceX/actions/runs/35345548475/attempts/1; KV offload DRAM via HICACHE',
+        interactivity: 104.38413361169103,
+        interactivityPercentiles: {
+          p50: 119.76047904191617,
+          p75: 112.61261261261261,
+          p90: 104.38413361169103,
+          p95: 98.13542688910697
+        },
+        ttft: 7.10586,
+        ttftPercentiles: {
+          p50: 3.26939,
+          p75: 4.38116,
+          p90: 7.10586,
+          p95: 11.33952
+        },
+        endToEnd: 26.48185,
+        endToEndPercentiles: {
+          p50: 8.00282,
+          p75: 13.94662,
+          p90: 26.48185,
+          p95: 40.66719
+        },
+        e2eNormalizedInteractivityPercentiles: {
+          p75: 38.625076740492794,
+          p90: 22.675083145559785
+        },
+        prefill_tp: 8,
+        prefill_ep: 8,
+        prefill_dcp_size: 1,
+        decode_tp: 8,
+        decode_ep: 8,
+        decode_dcp_size: 1,
+        num_prefill_gpu: 8,
+        num_decode_gpu: 8,
+        prefill_dp_attention: true,
+        decode_dp_attention: true,
+        dp_attention: true,
+        kv_offload: 'KV offload DRAM via HICACHE',
+        kv_offload_dram_gb: 600,
+        server_gpu_cache_hit_rate: 0.4904656821913848,
+        server_external_cache_hit_rate: 0.415,
+        server_cpu_cache_hit_rate: 0.4148592237073491,
+        theoretical_cache_hit_rate: 0.96886,
+        prefill_num_workers: 1,
+        decode_num_workers: 1,
+        is_multinode: true
+      },
+      {
+        throughput: 25134.9914,
+        precision: 'fp4',
+        strategy: 'TP8/EP8',
+        tp: 16,
+        disagg: true,
+        spec_decoding: 'mtp',
+        spec_algorithm: 'dspark',
+        spec_draft_model: 'native',
+        concurrency: 64,
+        label: 'date 2026-09-22; run_url https://github.com/SemiAnalysisAI/InferenceX/actions/runs/35345548475/attempts/1; KV offload DRAM via HICACHE',
+        interactivity: 124.22360248447205,
+        interactivityPercentiles: {
+          p50: 139.08205841446454,
+          p75: 132.1003963011889,
+          p90: 124.22360248447205,
+          p95: 116.95906432748538
+        },
+        ttft: 4.09867,
+        ttftPercentiles: {
+          p50: 1.87192,
+          p75: 2.90017,
+          p90: 4.09867,
+          p95: 5.55511
+        },
+        endToEnd: 19.28561,
+        endToEndPercentiles: {
+          p50: 5.68731,
+          p75: 10.45726,
+          p90: 19.28561,
+          p95: 29.86554
+        },
+        e2eNormalizedInteractivityPercentiles: {
+          p75: 60.566470043127346,
+          p90: 35.452390763157915
+        },
+        prefill_tp: 8,
+        prefill_ep: 8,
+        prefill_dcp_size: 1,
+        decode_tp: 8,
+        decode_ep: 8,
+        decode_dcp_size: 1,
+        num_prefill_gpu: 8,
+        num_decode_gpu: 8,
+        prefill_dp_attention: true,
+        decode_dp_attention: true,
+        dp_attention: true,
+        kv_offload: 'KV offload DRAM via HICACHE',
+        kv_offload_dram_gb: 600,
+        server_gpu_cache_hit_rate: 0.7226785235832398,
+        server_external_cache_hit_rate: 0.19716,
+        server_cpu_cache_hit_rate: 0.19716397525901297,
+        theoretical_cache_hit_rate: 0.97154,
+        prefill_num_workers: 1,
+        decode_num_workers: 1,
+        is_multinode: true
+      },
+      {
+        throughput: 6750.41652,
         precision: 'fp4',
         strategy: 'TP8/EP1',
         tp: 8,
         disagg: false,
         spec_decoding: 'mtp',
+        spec_algorithm: 'dspark',
+        spec_draft_model: 'native',
         concurrency: 8,
-        label: 'date 2026-10-21; run_url https://github.com/SemiAnalysisAI/InferenceX/actions/runs/38960572895/attempts/1; KV offload DRAM via HICACHE',
-        interactivity: 169.2047377326565,
+        label: 'date 2026-09-22; run_url https://github.com/SemiAnalysisAI/InferenceX/actions/runs/35345548475/attempts/1; KV offload DRAM via HICACHE',
+        interactivity: 173.91304347826087,
         interactivityPercentiles: {
-          p50: 239.8081534772182,
-          p75: 203.66598778004072,
-          p90: 169.2047377326565,
-          p95: 138.69625520110955
+          p50: 237.52969121140143,
+          p75: 204.49897750511246,
+          p90: 173.91304347826087,
+          p95: 152.20700152207002
         },
-        ttft: 1.22958,
+        ttft: 0.9851,
         ttftPercentiles: {
-          p50: 0.53817,
-          p75: 0.73976,
-          p90: 1.22958,
-          p95: 1.97137
+          p50: 0.53227,
+          p75: 0.69731,
+          p90: 0.9851,
+          p95: 1.38425
         },
-        endToEnd: 12.94948,
+        endToEnd: 12.58612,
         endToEndPercentiles: {
-          p50: 2.74764,
-          p75: 5.75072,
-          p90: 12.94948,
-          p95: 19.67398
+          p50: 2.65646,
+          p75: 5.75444,
+          p90: 12.58612,
+          p95: 19.44658
         },
         e2eNormalizedInteractivityPercentiles: {
-          p75: 128.6325887481712,
-          p90: 93.05246734397626
+          p75: 131.03353022335742,
+          p90: 99.81352094978335
         },
         prefill_tp: 8,
         prefill_ep: 1,
@@ -502,47 +700,50 @@ export const exampleSeries: InferenceCurveSeries[] = [
         decode_dp_attention: false,
         dp_attention: false,
         kv_offload: 'KV offload DRAM via HICACHE',
-        server_gpu_cache_hit_rate: 0.9606131614856004,
+        kv_offload_dram_gb: 962,
+        server_gpu_cache_hit_rate: 0.9732767058834788,
         server_external_cache_hit_rate: 0,
         server_cpu_cache_hit_rate: 0,
-        theoretical_cache_hit_rate: 0.97719,
-        prefill_num_workers: 1,
-        decode_num_workers: 1,
-        is_multinode: true
+        theoretical_cache_hit_rate: 0.97712,
+        prefill_num_workers: 0,
+        decode_num_workers: 0,
+        is_multinode: false
       },
       {
-        throughput: 4024.92872,
+        throughput: 3908.81528,
         precision: 'fp4',
         strategy: 'TP8/EP1',
         tp: 8,
         disagg: false,
         spec_decoding: 'mtp',
+        spec_algorithm: 'dspark',
+        spec_draft_model: 'native',
         concurrency: 4,
-        label: 'date 2026-10-21; run_url https://github.com/SemiAnalysisAI/InferenceX/actions/runs/38960572895/attempts/1; KV offload DRAM via HICACHE',
-        interactivity: 229.8850574712644,
+        label: 'date 2026-09-22; run_url https://github.com/SemiAnalysisAI/InferenceX/actions/runs/35345548475/attempts/1; KV offload DRAM via HICACHE',
+        interactivity: 228.31050228310502,
         interactivityPercentiles: {
-          p50: 297.6190476190476,
-          p75: 268.81720430107526,
-          p90: 229.8850574712644,
-          p95: 194.17475728155338
+          p50: 289.8550724637681,
+          p75: 263.1578947368421,
+          p90: 228.31050228310502,
+          p95: 191.93857965451056
         },
-        ttft: 1.73056,
+        ttft: 1.1618,
         ttftPercentiles: {
-          p50: 0.48075,
-          p75: 0.75218,
-          p90: 1.73056,
-          p95: 2.36308
+          p50: 0.46476,
+          p75: 0.61659,
+          p90: 1.1618,
+          p95: 1.93896
         },
-        endToEnd: 14.0585,
+        endToEnd: 14.48338,
         endToEndPercentiles: {
-          p50: 2.34238,
-          p75: 6.30822,
-          p90: 14.0585,
-          p95: 20.76851
+          p50: 2.25156,
+          p75: 6.13663,
+          p90: 14.48338,
+          p95: 20.26425
         },
         e2eNormalizedInteractivityPercentiles: {
-          p75: 142.874361704737,
-          p90: 94.64245476364276
+          p75: 141.97500110358465,
+          p90: 101.20285833552425
         },
         prefill_tp: 8,
         prefill_ep: 1,
@@ -556,45 +757,48 @@ export const exampleSeries: InferenceCurveSeries[] = [
         decode_dp_attention: false,
         dp_attention: false,
         kv_offload: 'KV offload DRAM via HICACHE',
-        server_gpu_cache_hit_rate: 0.9616258355820905,
-        theoretical_cache_hit_rate: 0.97916,
-        prefill_num_workers: 1,
-        decode_num_workers: 1,
-        is_multinode: true
+        kv_offload_dram_gb: 966,
+        server_gpu_cache_hit_rate: 0.9758104100784758,
+        theoretical_cache_hit_rate: 0.97866,
+        prefill_num_workers: 0,
+        decode_num_workers: 0,
+        is_multinode: false
       },
       {
-        throughput: 2476.81546,
+        throughput: 2459.20339,
         precision: 'fp4',
         strategy: 'TP8/EP1',
         tp: 8,
         disagg: false,
         spec_decoding: 'mtp',
+        spec_algorithm: 'dspark',
+        spec_draft_model: 'native',
         concurrency: 1,
-        label: 'date 2026-10-21; run_url https://github.com/SemiAnalysisAI/InferenceX/actions/runs/38960572895/attempts/1; KV offload DRAM via HICACHE',
+        label: 'date 2026-09-22; run_url https://github.com/SemiAnalysisAI/InferenceX/actions/runs/35345548475/attempts/1; KV offload DRAM via HICACHE',
         interactivity: 284.9002849002849,
         interactivityPercentiles: {
-          p50: 316.4556962025316,
-          p75: 310.5590062111801,
+          p50: 307.6923076923077,
+          p75: 298.5074626865672,
           p90: 284.9002849002849,
-          p95: 243.30900243309003
+          p95: 259.0673575129534
         },
-        ttft: 2.07938,
+        ttft: 1.74328,
         ttftPercentiles: {
-          p50: 0.68404,
-          p75: 0.99093,
-          p90: 2.07938,
-          p95: 2.6002
+          p50: 0.67535,
+          p75: 0.92287,
+          p90: 1.74328,
+          p95: 2.3586
         },
-        endToEnd: 17.46626,
+        endToEnd: 18.01728,
         endToEndPercentiles: {
-          p50: 3.93913,
-          p75: 9.57337,
-          p90: 17.46626,
-          p95: 22.72802
+          p50: 3.64754,
+          p75: 9.61851,
+          p90: 18.01728,
+          p95: 23.04732
         },
         e2eNormalizedInteractivityPercentiles: {
-          p75: 176.53668671277964,
-          p90: 92.90582127146249
+          p75: 187.1404764438899,
+          p90: 97.16429290088077
         },
         prefill_tp: 8,
         prefill_ep: 1,
@@ -608,11 +812,12 @@ export const exampleSeries: InferenceCurveSeries[] = [
         decode_dp_attention: false,
         dp_attention: false,
         kv_offload: 'KV offload DRAM via HICACHE',
-        server_gpu_cache_hit_rate: 0.9800281519131665,
+        kv_offload_dram_gb: 970,
+        server_gpu_cache_hit_rate: 0.9786088656088259,
         theoretical_cache_hit_rate: 0.98057,
-        prefill_num_workers: 1,
-        decode_num_workers: 1,
-        is_multinode: true
+        prefill_num_workers: 0,
+        decode_num_workers: 0,
+        is_multinode: false
       }
     ]
   }

@@ -93,31 +93,130 @@ try {
   assert.equal(gated[0].points.length, 2);
   assert.deepEqual(gated[0].roofline.map((point) => point.pointIndex), [0], 'Agentic E2E Pareto gate is preserved');
 
+  // Host memory by use, with the same cases as upstream memory-basis.test.ts.
+  const memory = chart.INFERENCE_CURVE_HOST_MEMORY_PRICING;
+  const mi355x = { id: 'mi355x', name: 'MI355X', hwKey: 'mi355x_vllm', points: [] };
+  const offloaded = { throughput: 1000, interactivity: 30, precision: 'fp4', disagg: false,
+    num_prefill_gpu: 4, num_decode_gpu: 4 };
+  const byUse = (point, target = mi355x) =>
+    chart.getInferenceCurvePointYValue(point, target, 'totalTokensPerDollar', costs, memory);
+  const close = (actual, expected, message) =>
+    assert.ok(Math.abs(actual - expected) < 1e-6 * expected, `${message}: ${actual} != ${expected}`);
+  const tokensPerDollar = (cost) => 1000 * 3600 / cost;
+  close(byUse({ ...offloaded, kv_offload: 'KV offload DRAM-NVME via UMBP',
+    kv_offload_dram_gb: 64, kv_offload_nvme_gb: 2000 }),
+    tokensPerDollar(1.5 + (16 + 16 - 384) * 0.000507 + 500 * 0.0000107), 'DRAM + NVMe pools plus the server floor');
+  close(byUse({ ...offloaded, kv_offload: 'KV offload off' }),
+    tokensPerDollar(1.5 + (16 - 384) * 0.000507), 'No offload is charged only the server floor');
+  close(byUse({ ...offloaded, kv_offload: 'none' }),
+    tokensPerDollar(1.5 + (16 - 384) * 0.000507), 'Raw upstream modes are accepted');
+  close(byUse({ ...offloaded, kv_offload: 'KV offload DRAM via NVME Cache', kv_offload_dram_gb: 64,
+    kv_offload_nvme_gb: 2000 }),
+    tokensPerDollar(1.5 + (16 + 16 - 384) * 0.000507), 'A backend name is not an offload tier');
+  close(byUse({ ...offloaded, kv_offload: 'KV offload NVME', kv_offload_nvme_gb: 2000 }),
+    tokensPerDollar(1.5 + (16 - 384) * 0.000507 + 500 * 0.0000107), 'NVMe-only needs no DRAM pool');
+  close(byUse({ ...offloaded, disagg: true, num_decode_gpu: 12, kv_offload: 'dram', kv_offload_dram_gb: 1600 }),
+    tokensPerDollar(1.5 + (16 + 100 - 384) * 0.000507), 'Pools are shared by prefill and decode GPUs');
+  for (const [point, target] of [
+    [{ ...offloaded, kv_offload: 'KV offload DRAM via HICACHE' }, mi355x],
+    [{ ...offloaded, kv_offload: 'dram-nvme', kv_offload_nvme_gb: 2000 }, mi355x],
+    [{ ...offloaded, kv_offload: 'KV offload on', kv_offload_dram_gb: 64 }, mi355x],
+    [{ ...offloaded, kv_offload_dram_gb: 64 }, mi355x],
+    [{ throughput: 1000, kv_offload: 'KV offload off' }, mi355x],
+    [{ ...offloaded, kv_offload: 'KV offload off' }, { ...mi355x, hwKey: 'gb300_dynamo-sglang' }]
+  ]) {
+    assert.ok(Number.isNaN(byUse(point, target)), 'Unknown pools, GPUs, or hardware are never priced by use');
+    assert.ok(chart.getInferenceCurvePointYValue(point, target, 'totalTokensPerDollar', costs) > 0,
+      'The provisioned basis is unchanged');
+  }
+  assert.ok(Number.isNaN(chart.getInferenceCurvePointYValue({ ...offloaded, kv_offload: 'none' }, mi355x,
+    'totalTokensPerDollar', { mi355x: 0.1 }, memory)), 'A credit larger than the GPU cost is not a price');
+  const byUseSeries = [{ ...mi355x, points: [
+    { ...offloaded, kv_offload: 'KV offload DRAM via HICACHE', kv_offload_dram_gb: 64 },
+    { ...offloaded, interactivity: 20, kv_offload: 'KV offload DRAM via HICACHE' }
+  ] }];
+  const byUsePrepared = chart.prepareInferenceCurveSeries(byUseSeries, false, 'dark', byUseSeries,
+    'interactivity', false, undefined, 'maximize', 'p90', 'totalTokensPerDollar', costs, memory);
+  assert.equal(byUsePrepared[0].points.length, 1, 'A curve never mixes by-use and provisioned prices');
+  close(byUsePrepared[0].points[0].tcoHourlyCost, 1.5 + (32 - 384) * 0.000507, 'Tooltip cost is the by-use cost');
+  assert.deepEqual(byUsePrepared[0].points[0].tcoHostMemoryUse, { dramGbPerGpu: 32, nvmeGbPerGpu: 0 });
+  const provisionedPrepared = chart.prepareInferenceCurveSeries(byUseSeries, false, 'dark', byUseSeries,
+    'interactivity', false, undefined, 'maximize', 'p90', 'totalTokensPerDollar', costs);
+  assert.equal(provisionedPrepared[0].points.length, 2);
+  assert.equal(provisionedPrepared[0].points[0].tcoHourlyCost, 1.5);
+
   const registry = `export const HW_REGISTRY: Record<string, HwEntry> = {
     // Pricing metadata and comments must not affect parsing.
     b200: { vendor: 'NVIDIA', sort: -1, costh: 2, costr: 4 },
     'tpuv7': { label: 'TPU7x', costh: 1.21, /** rate */ costr: 2 },
+    trn3: { tdp: null, costh: 1.05, costr: 1.05 },
+    a100: { power: null, costh: 0.78, costr: null },
     futuregpu: { costh: 0, costr: 0 },
   };`;
   const policy = `export const DEFAULT_TCO_BASIS: TcoBasis = 'internal';
-    const internalCost = base === 'tpuv7' ? 1.03 : undefined;
-    return { costh: basis === 'internal' ? (internalCost ?? entry.costh) : entry.costh,
-      costr: entry.costr };`;
-  const attribution = "export const TCO_SOURCE_TITLE = 'Current survey';";
-  const parsed = tcoSync.parseInferenceXTcoSources(registry, policy, attribution);
+    const INTERNAL_OWNER_COST: Record<string, number> = { tpuv7: 1.03, trn3: 0.83 };
+    const internalCost = INTERNAL_OWNER_COST[base];
+    return {
+      costh: basis === 'internal' ? (internalCost ?? entry.costh ?? 0) : (entry.costh ?? 0),
+      costr: entry.costr ?? 0,
+    };`;
+  const attribution = "export const TCO_SOURCE_TITLE =\n  'Current survey';";
+  const memoryBasis = `export const DRAM_USD_PER_GB_HOUR = 0.000507;
+    export const NVME_USD_PER_GB_HOUR = 0.0000107;
+    /** Host DRAM every point is charged for. */
+    export const SERVER_DRAM_GB_PER_GPU = 16;
+    export const PROVISIONED_HOST_DRAM_GB_PER_GPU: Readonly<Record<string, number>> = {
+      b200: 384,
+      mi355x: 384,
+    };
+    const dramPool = point.kv_offload_dram_gb ?? (tiers.has('dram') ? undefined : 0);
+    const nvmePool = tiers.has('nvme') ? point.kv_offload_nvme_gb : 0;
+    return { dramGbPerGpu: SERVER_DRAM_GB_PER_GPU + dramPool / gpus, nvmeGbPerGpu: nvmePool / gpus };
+    return (
+      costh +
+      (use.dramGbPerGpu - provisioned) * DRAM_USD_PER_GB_HOUR +
+      use.nvmeGbPerGpu * NVME_USD_PER_GB_HOUR
+    );`;
+  const parseSources = (overrides = {}) => {
+    const sources = { registry, policy, attribution, memoryBasis, ...overrides };
+    return tcoSync.parseInferenceXTcoSources(
+      sources.registry, sources.policy, sources.attribution, sources.memoryBasis);
+  };
+  const parsed = parseSources();
   assert.deepEqual(parsed.costs.b200, { hyperscaler: 2, rental: 4 });
   assert.equal(parsed.costs.tpuv7.hyperscaler, 1.03);
+  assert.equal(parsed.costs.trn3.hyperscaler, 0.83, 'Every internal owner cost applies');
+  assert.deepEqual(parsed.costs.a100, { hyperscaler: 0.78, rental: 0 }, 'A null price is unpublished');
   assert.equal(parsed.costs.futuregpu.hyperscaler, 0, 'Unpublished zero rates stay unpriced');
-  assert.equal(tcoSync.parseInferenceXTcoSources(registry,
-    policy.replace("= 'internal'", "= 'external'"), attribution).costs.tpuv7.hyperscaler, 1.21);
-  assert.throws(() => tcoSync.parseInferenceXTcoSources(registry.replace('costh: 2', 'costh: calculatePrice()'), policy, attribution));
-  assert.throws(() => tcoSync.parseInferenceXTcoSources(registry.replace('costh: 2', 'costh: -2'), policy, attribution));
-  assert.throws(() => tcoSync.parseInferenceXTcoSources(registry, policy.replace('internalCost ?? entry.costh', 'entry.costh * 2'), attribution));
-  assert.throws(() => tcoSync.parseInferenceXTcoSources(registry, policy, ''));
+  assert.equal(parsed.sourceTitle, 'Current survey');
+  assert.deepEqual(parsed.hostMemory, {
+    dramUsdPerGbHour: 0.000507, nvmeUsdPerGbHour: 0.0000107, serverDramGbPerGpu: 16,
+    provisionedDramGbPerGpu: { b200: 384, mi355x: 384 }
+  });
+  const external = parseSources({ policy: policy.replace("= 'internal'", "= 'external'") });
+  assert.equal(external.costs.tpuv7.hyperscaler, 1.21);
+  assert.equal(external.costs.trn3.hyperscaler, 1.05);
+  assert.throws(() => parseSources({ registry: registry.replace('costh: 2', 'costh: calculatePrice()') }));
+  assert.throws(() => parseSources({ registry: registry.replace('costh: 2', 'costh: -2') }));
+  assert.throws(() => parseSources({ policy: policy.replace('internalCost ?? entry.costh', 'entry.costh * 2') }));
+  assert.throws(() => parseSources({ policy: policy.replace('trn3: 0.83', 'unknowngpu: 0.83') }));
+  assert.throws(() => parseSources({ attribution: '' }));
+  assert.throws(() => parseSources({ memoryBasis: '' }), /by-use host memory policy changed/);
+  assert.throws(() => parseSources({ memoryBasis: memoryBasis.replace('point.kv_offload_dram_gb', 'point.host_dram_peak_gb') }),
+    /by-use host memory policy changed/, 'A different use definition is never priced with the old formula');
+  assert.throws(() => parseSources({ memoryBasis: memoryBasis.replace('= 0.000507', '= dramRate()') }),
+    /by-use host memory prices/);
+  assert.throws(() => parseSources({ memoryBasis: memoryBasis.replace('mi355x: 384', 'mi355x: 0') }),
+    /by-use host memory prices/);
   const revision = 'a'.repeat(40);
   const now = Date.now();
   const snapshot = { ...parsed, revision, checkedAt: new Date(now).toISOString() };
   assert.deepEqual(tcoSync.readInferenceXTcoPriceSnapshot(snapshot), snapshot);
+  const { hostMemory, ...legacySnapshot } = snapshot;
+  assert.deepEqual(tcoSync.readInferenceXTcoPriceSnapshot(legacySnapshot), legacySnapshot,
+    'Prices cached before by-use pricing stay readable');
+  assert.equal(tcoSync.readInferenceXTcoPriceSnapshot({ ...snapshot,
+    hostMemory: { ...hostMemory, dramUsdPerGbHour: -1 } }), null);
   assert.equal(tcoSync.readInferenceXTcoPriceSnapshot({ ...snapshot, costs: { b200: { hyperscaler: Infinity, rental: 4 } } }), null);
   assert.equal(tcoSync.readInferenceXTcoPriceSnapshot({ ...snapshot, checkedAt: 'invalid' }), null);
   assert.equal(tcoSync.shouldRefreshInferenceXTcoPrices(snapshot, now + 23 * 3600000), false);
@@ -126,7 +225,8 @@ try {
   const priceSources = {
     'packages/constants/src/gpu-keys.ts': registry,
     'packages/app/src/lib/catalog/constants.ts': policy,
-    'packages/constants/src/tco.ts': attribution
+    'packages/constants/src/tco.ts': attribution,
+    'packages/app/src/lib/benchmarks/memory-basis.ts': memoryBasis
   };
   const priceSourceResponse = (url, ref) => {
     const path = new URL(url).pathname.split(`/${ref}/`)[1];
@@ -143,7 +243,7 @@ try {
     return priceSourceResponse(url, revision);
   };
   assert.equal((await tcoSync.fetchInferenceXTcoPrices()).costs.b200.hyperscaler, 2);
-  assert.equal(priceRequests.length, 4);
+  assert.equal(priceRequests.length, 5);
   globalThis.fetch = async (url) => {
     if (String(url).includes('api.github.com')) return new Response('', { status: 403 });
     assert.ok(String(url).includes('/HEAD/'));
@@ -159,7 +259,7 @@ try {
   await assert.rejects(tcoSync.fetchInferenceXTcoPrices(), /HTTP 404, .*\/catalog\/constants\.ts/);
   globalThis.fetch = async () => new Response('', { status: 403 });
   await assert.rejects(tcoSync.fetchInferenceXTcoPrices(), /HTTP 403/);
-  console.log('Model aliases, sync, TCO math, Pareto, price parsing, cache expiry, and price refresh checks passed.');
+  console.log('Model aliases, sync, TCO math, by-use host memory, Pareto, price parsing, cache expiry, and price refresh checks passed.');
 } finally {
   globalThis.fetch = originalFetch;
   await server.close();

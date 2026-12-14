@@ -363,6 +363,10 @@ export function fingerprintInferenceCurveSeries(
       disagg: point.disagg ?? '',
       is_multinode: point.is_multinode ?? '',
       kv_offload: point.kv_offload ?? '',
+      // Pool sizes change by-use TCO, so declaring them stages an update. Curves
+      // without declared pools keep the fingerprint saved before these fields existed.
+      ...(point.kv_offload_dram_gb !== undefined ? { kv_offload_dram_gb: point.kv_offload_dram_gb } : {}),
+      ...(point.kv_offload_nvme_gb !== undefined ? { kv_offload_nvme_gb: point.kv_offload_nvme_gb } : {}),
       ...(point.spec_decoding ? { spec_decoding: point.spec_decoding } : {}),
       ...(includeSpecDetails && point.spec_algorithm ? { spec_algorithm: point.spec_algorithm } : {}),
       ...(includeSpecDetails && point.spec_draft_model ? { spec_draft_model: point.spec_draft_model } : {}),
@@ -841,6 +845,11 @@ function benchmarkRecordToPoint(
   if (decodeDpa !== undefined) point.decode_dp_attention = decodeDpa;
   if (prefillDpa !== undefined && prefillDpa === decodeDpa) point.dp_attention = prefillDpa;
   if (offload.label) point.kv_offload = offload.label;
+  // Declared KV offload pools, in decimal GB, price owning TCO by host memory use.
+  const kvOffloadDramGb = readNumber(metrics, 'kv_offload_dram_gb');
+  const kvOffloadNvmeGb = readNumber(metrics, 'kv_offload_nvme_gb');
+  if (kvOffloadDramGb !== null) point.kv_offload_dram_gb = kvOffloadDramGb;
+  if (kvOffloadNvmeGb !== null) point.kv_offload_nvme_gb = kvOffloadNvmeGb;
   const serverGpuCacheHitRate = readNumber(metrics, 'server_gpu_cache_hit_rate');
   const serverExternalCacheHitRate = readNumber(metrics, 'server_external_cache_hit_rate');
   const serverCpuCacheHitRate = readNumber(metrics, 'server_cpu_cache_hit_rate');
@@ -925,13 +934,9 @@ function normalizeOffloadKey(value: string | undefined): string {
   return normalizeText(value).toLowerCase().replace(/[^a-z0-9]+/gu, '-').replace(/^-|-$/gu, '');
 }
 
-function formatOffloadLabelFromKey(key: string): string {
-  const normalized = normalizeOffloadKey(key);
-  if (!normalized) return '';
-  if (normalized === 'offload-off') return 'KV offload off';
-  const parts = normalized.replace(/^offload-?/u, '').split('-').filter(Boolean);
-  const target = parts[0] ?? 'on';
-  const backend = parts.slice(1).join('-');
+// Format the target and backend separately: a two-tier target such as "dram-nvme"
+// must not be split into a DRAM target with an "nvme-…" backend.
+function formatOffloadLabel(target: string, backend: string): string {
   return [
     'KV offload',
     target === 'on' ? 'on' : target.toUpperCase(),
@@ -957,7 +962,7 @@ function readRecordOffloadConfig(record: Record<string, unknown>): { key: string
   const target = normalizeOffloadKey(kvOffloading) || normalizeOffloadKey(mode) || 'on';
   const backendKey = normalizeOffloadKey(backend);
   const key = ['offload', target, backendKey].filter(Boolean).join('-');
-  return { key, label: formatOffloadLabelFromKey(key) };
+  return { key, label: formatOffloadLabel(target, backendKey) };
 }
 
 function normalizeOffloadFlag(value: string): boolean | null {
